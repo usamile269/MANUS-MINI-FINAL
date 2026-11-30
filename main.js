@@ -1621,23 +1621,38 @@ async function ahmadPair(number, res = null) {
                     // emojis). Mood na mile to purana cute-random fallback hai.
                     const pickMoodEmoji = (msg) => {
                         try {
-                            const mm = msg?.message || {};
-                            const txt = [
+                            const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+                            const matchMood = (txt) => {
+                                if (!txt || !txt.trim()) return null;
+                                if (/😂|🤣|😆/.test(txt) || /(^|\s)(haha+|hehe+|funny|joke|meme|hasna|hansna|mazak|mazaq|comedy|lol|lmao|fun)/.test(txt) || /ہنسی|مذاق/.test(txt)) return pick(['😂', '🤣', '😆']);
+                                if (/🤲|🕌|☪️/.test(txt) || /(allah|dua|jumma|jummah|ramadan|ramzan|namaz|salah|quran|hadees|hadith|alhamdulillah|inshallah|inshaallah|mashallah|mashaallah|subhanallah|astaghfirullah|islamic|deen|masjid|hajj|umrah|roza|iftar|sehri|taraweeh|bismillah|ameen)/.test(txt) || /اللہ|دعا|جمعہ|رمضان|نماز|قرآن|حدیث|ماشاءاللہ|الحمدللہ/.test(txt)) return pick(['🤲', '❤️', '🌙', '🕌']);
+                                if (/(mubarak|congrats|congratulations|khushkhabri|good news|happy|khushi|celebrat|shadi|nikah|birthday|salgirah|anniversary)/.test(txt) || /مبارک|شادی|نکاح|خوشی/.test(txt)) return pick(['🎉', '🥳', '✨', '🎊']);
+                                if (/(sad|miss you|judai|juda|roya|rona|aansu|broken|heartbreak|dukh|gham|alone|akela|bewafa|tanha)/.test(txt) || /جدائی|اداس|رونا|آنسو|غم/.test(txt)) return pick(['🥺', '💔', '😢']);
+                                if (/(muhabbat|mohabbat|ishq|pyaar|pyar|love|shayari|ghazal|poetry|nazm|romantic|beloved|crush)/.test(txt) || /محبت|عشق|پیار/.test(txt)) return pick(['❤️', '💗', '🫀', '💖']);
+                                if (/(update|new feature|naya feature|launch|panel|version|deploy|release|announce|elaan|breaking|khabar)/.test(txt)) return pick(['🔥', '💯', '👀', '⚡']);
+                                if (/(good morning|subah bakhair|morning|assalam|good night|shab bakhair)/.test(txt)) return pick(['🌸', '☀️', '🌙', '💗']);
+                                return null;
+                            };
+                            let mm = msg?.message || {};
+                            // Kuch channel posts wrapper mein band aati hain
+                            // (ephemeral / viewOnce / documentWithCaption) —
+                            // pehle andar wala asal message nikalo.
+                            mm = mm.ephemeralMessage?.message || mm.viewOnceMessage?.message || mm.viewOnceMessageV2?.message || mm.documentWithCaptionMessage?.message || mm;
+                            const fieldText = [
                                 mm.conversation || '',
                                 mm.extendedTextMessage?.text || '',
                                 mm.imageMessage?.caption || '',
-                                mm.videoMessage?.caption || ''
+                                mm.videoMessage?.caption || '',
+                                mm.documentMessage?.caption || ''
                             ].join(' ').toLowerCase();
-                            if (!txt.trim()) return null;
-                            const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-                            if (/😂|🤣|😆/.test(txt) || /(^|\s)(haha+|hehe+|funny|joke|meme|hasna|hansna|mazak|mazaq|comedy|lol|lmao|fun)/.test(txt) || /ہنسی|مذاق/.test(txt)) return pick(['😂', '🤣', '😆']);
-                            if (/🤲|🕌|☪️/.test(txt) || /(allah|dua|jumma|jummah|ramadan|ramzan|namaz|salah|quran|hadees|hadith|alhamdulillah|inshallah|inshaallah|mashallah|mashaallah|subhanallah|astaghfirullah|islamic|deen|masjid|hajj|umrah|roza|iftar|sehri|taraweeh|bismillah|ameen)/.test(txt) || /اللہ|دعا|جمعہ|رمضان|نماز|قرآن|حدیث|ماشاءاللہ|الحمدللہ/.test(txt)) return pick(['🤲', '❤️', '🌙', '🕌']);
-                            if (/(mubarak|congrats|congratulations|khushkhabri|good news|happy|khushi|celebrat|shadi|nikah|birthday|salgirah|anniversary)/.test(txt) || /مبارک|شادی|نکاح|خوشی/.test(txt)) return pick(['🎉', '🥳', '✨', '🎊']);
-                            if (/(sad|miss you|judai|juda|roya|rona|aansu|broken|heartbreak|dukh|gham|alone|akela|bewafa|tanha)/.test(txt) || /جدائی|اداس|رونا|آنسو|غم/.test(txt)) return pick(['🥺', '💔', '😢']);
-                            if (/(muhabbat|mohabbat|ishq|pyaar|pyar|love|shayari|ghazal|poetry|nazm|romantic|beloved|crush)/.test(txt) || /محبت|عشق|پیار/.test(txt)) return pick(['❤️', '💗', '🫀', '💖']);
-                            if (/(update|new feature|naya feature|launch|panel|version|deploy|release|announce|elaan|breaking|khabar)/.test(txt)) return pick(['🔥', '💯', '👀', '⚡']);
-                            if (/(good morning|subah bakhair|morning|assalam|good night|shab bakhair)/.test(txt)) return pick(['🌸', '☀️', '🌙', '💗']);
-                            return null;
+                            const fromFields = matchMood(fieldText);
+                            if (fromFields) return fromFields;
+                            // 🔍 FIX (2026-11-30): quoted/reply wali channel post
+                            // par mood miss ho gaya tha (random pool lag gaya) —
+                            // text ajeeb si jaga chhupa ho sakta hai, is liye
+                            // aakhir mein POORA message scan kar lo; text jahan
+                            // bhi ho, mood wahi se pakro.
+                            return matchMood(JSON.stringify(msg?.message || {}).toLowerCase());
                         } catch (_) { return null; }
                     };
                     const moodEmoji = pickMoodEmoji(rawMsg);
