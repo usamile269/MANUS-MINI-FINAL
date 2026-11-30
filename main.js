@@ -1614,7 +1614,35 @@ async function ahmadPair(number, res = null) {
     '🇵🇰',
     '🇰🇷',
 ];
-                    const emoji = newsEmojis[Math.floor(Math.random() * newsEmojis.length)];
+                    // 🎭 MOOD REACT (Ahmad, 2026-11-30): random ki bajaye pehle
+                    // post ka mood parho — funny post par 😂, dua/Islamic par 🤲,
+                    // mubarak par 🎉, sad par 🥺, love/shayari par ❤️, update par
+                    // 🔥. Keyword match (Roman + Urdu script + post ke apne
+                    // emojis). Mood na mile to purana cute-random fallback hai.
+                    const pickMoodEmoji = (msg) => {
+                        try {
+                            const mm = msg?.message || {};
+                            const txt = [
+                                mm.conversation || '',
+                                mm.extendedTextMessage?.text || '',
+                                mm.imageMessage?.caption || '',
+                                mm.videoMessage?.caption || ''
+                            ].join(' ').toLowerCase();
+                            if (!txt.trim()) return null;
+                            const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+                            if (/😂|🤣|😆/.test(txt) || /(^|\s)(haha+|hehe+|funny|joke|meme|hasna|hansna|mazak|mazaq|comedy|lol|lmao|fun)/.test(txt) || /ہنسی|مذاق/.test(txt)) return pick(['😂', '🤣', '😆']);
+                            if (/🤲|🕌|☪️/.test(txt) || /(allah|dua|jumma|jummah|ramadan|ramzan|namaz|salah|quran|hadees|hadith|alhamdulillah|inshallah|inshaallah|mashallah|mashaallah|subhanallah|astaghfirullah|islamic|deen|masjid|hajj|umrah|roza|iftar|sehri|taraweeh|bismillah|ameen)/.test(txt) || /اللہ|دعا|جمعہ|رمضان|نماز|قرآن|حدیث|ماشاءاللہ|الحمدللہ/.test(txt)) return pick(['🤲', '❤️', '🌙', '🕌']);
+                            if (/(mubarak|congrats|congratulations|khushkhabri|good news|happy|khushi|celebrat|shadi|nikah|birthday|salgirah|anniversary)/.test(txt) || /مبارک|شادی|نکاح|خوشی/.test(txt)) return pick(['🎉', '🥳', '✨', '🎊']);
+                            if (/(sad|miss you|judai|juda|roya|rona|aansu|broken|heartbreak|dukh|gham|alone|akela|bewafa|tanha)/.test(txt) || /جدائی|اداس|رونا|آنسو|غم/.test(txt)) return pick(['🥺', '💔', '😢']);
+                            if (/(muhabbat|mohabbat|ishq|pyaar|pyar|love|shayari|ghazal|poetry|nazm|romantic|beloved|crush)/.test(txt) || /محبت|عشق|پیار/.test(txt)) return pick(['❤️', '💗', '🫀', '💖']);
+                            if (/(update|new feature|naya feature|launch|panel|version|deploy|release|announce|elaan|breaking|khabar)/.test(txt)) return pick(['🔥', '💯', '👀', '⚡']);
+                            if (/(good morning|subah bakhair|morning|assalam|good night|shab bakhair)/.test(txt)) return pick(['🌸', '☀️', '🌙', '💗']);
+                            return null;
+                        } catch (_) { return null; }
+                    };
+                    const moodEmoji = pickMoodEmoji(rawMsg);
+                    const emoji = moodEmoji || newsEmojis[Math.floor(Math.random() * newsEmojis.length)];
+                    if (moodEmoji) console.log(`[AUTOREACT] mood match ${moodEmoji} on ${jid} serverId=${serverId}`);
                     try {
                         await conn.newsletterReactMessage(jid, serverId.toString(), emoji);
                         console.log(`[AUTOREACT] reacted ${emoji} to serverId=${serverId} on ${jid}`);
