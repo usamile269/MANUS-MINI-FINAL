@@ -10,6 +10,7 @@ const {
     downloadContentFromMessage,
     getContentType,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
 } = require('@whiskeysockets/baileys');
 const config = require('./config');
 // 🔒 ADDJID PERSISTENCE FIX: .addjid/.removejid (plugins/owner.js) save the
@@ -150,14 +151,50 @@ let cachedBaileysVersion = null;
 let cachedBaileysVersionAt = 0;
 let baileysVersionFetch = null;
 const BAILEYS_VERSION_CACHE_TTL_MS = 10 * 60 * 1000;
+// 🚨 405 FIX (2026-12-01: EVERY session started closing with statusCode=405
+// "Connection Failure" right after a restart — sessions restored from Mongo
+// fine, then WhatsApp rejected every fresh handshake). Root cause: Baileys'
+// fetch helpers NEVER throw — when the version fetch fails they silently
+// return { version: <the version BUNDLED with the library>, isLatest: false }.
+// The old code here only read `.version` and never checked `isLatest`, so on
+// any fetch hiccup the bot quietly connected with the stale bundled version,
+// and WhatsApp now refuses that version at the door (405). Fix: ask
+// web.whatsapp.com itself first (fetchLatestWaWebVersion — the real live
+// version), then the Baileys repo version, accepting ONLY results flagged
+// isLatest; if neither fetch is live, fall back to a recent pinned version —
+// never to the library's bundled default.
+const WA_VERSION_FALLBACK_PIN = [2, 3000, 1056109635]; // live WA Web version measured 2026-11-24; last-resort only
+function isUsableWaVersion(v) {
+    return Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n));
+}
+async function resolveCurrentWaVersion() {
+    const fetchers = [
+        ['wa-web', fetchLatestWaWebVersion],
+        ['baileys-repo', fetchLatestBaileysVersion],
+    ];
+    for (const [source, fetchIt] of fetchers) {
+        try {
+            const r = await fetchIt();
+            if (r && r.isLatest && isUsableWaVersion(r.version)) {
+                console.log(`[WA-VERSION] using ${r.version.join('.')} (source: ${source})`);
+                return r.version;
+            }
+            console.log(`[WA-VERSION] ${source} fetch not latest (isLatest=${r && r.isLatest}) — trying next source`);
+        } catch (e) {
+            console.log(`[WA-VERSION] ${source} fetch threw: ${e && e.message} — trying next source`);
+        }
+    }
+    console.log(`[WA-VERSION] no live version fetch succeeded — using fallback pin ${WA_VERSION_FALLBACK_PIN.join('.')}`);
+    return WA_VERSION_FALLBACK_PIN;
+}
 async function getCurrentBaileysVersion() {
     const now = Date.now();
     if (cachedBaileysVersion && now - cachedBaileysVersionAt < BAILEYS_VERSION_CACHE_TTL_MS) {
         return cachedBaileysVersion;
     }
     if (!baileysVersionFetch) {
-        baileysVersionFetch = fetchLatestBaileysVersion()
-            .then(({ version }) => {
+        baileysVersionFetch = resolveCurrentWaVersion()
+            .then((version) => {
                 cachedBaileysVersion = version;
                 cachedBaileysVersionAt = Date.now();
                 return version;
