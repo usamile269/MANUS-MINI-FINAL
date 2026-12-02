@@ -2,7 +2,7 @@ const { cmd } = require('../ahmad-core');
 const axios = require('axios');
 const config = require('../config');
 const { randomFooter } = require('../lib/menu-styles');
-const { looksLikeIdentityQuestion, identityAnswer, withLanguageMatch } = require('../lib/ai-persona');
+const { looksLikeIdentityQuestion, identityAnswer, identityPrompt, withLanguageMatch } = require('../lib/ai-persona');
 const { smartAI } = require('../lib/ai-provider');
 const { plainAIResponse } = require('../lib/plain-ai-response');
 
@@ -53,11 +53,24 @@ async (conn, mek, m, { reply, args, quoted, from }) => {
     const q = args.join(' ') || quoted?.text;
     if (!q) return reply(`❌ Usage: .gpt <your question>\n📝 Example: .gpt What is AI?`);
 
-    // Identity questions ("who is Ahmad/Bunty") are answered directly —
-    // guaranteed correct, not dependent on a free AI proxy following
-    // instructions reliably.
+    // Identity questions ("who is Ahmad/Bunty", "tumhein kis nay banaya")
+    // — 🆕 2026-12-02 (Bunty: "koi fix message nahi ho, AI naturally
+    // bataye"): the AI itself answers, in its own words, from the identity
+    // facts. The old canned identityAnswer is only the last-resort
+    // fallback when every AI backend has failed.
     if (looksLikeIdentityQuestion(q)) {
-        return reply(aiReply('GPT', identityAnswer(q)));
+        try {
+            await conn.sendMessage(from, { react: { text: '⏳', key: mek.key } });
+            let answer = null;
+            try { answer = await smartAI(identityPrompt(q)); } catch {}
+            if (!answer) { try { answer = await reliableAIFallback(identityPrompt(q)); } catch {} }
+            if (!answer) answer = identityAnswer(q);
+            saveToHistory(from, q, answer);
+            await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
+            return reply(aiReply('GPT', answer));
+        } catch {
+            return reply(aiReply('GPT', identityAnswer(q)));
+        }
     }
 
     try {
@@ -95,7 +108,13 @@ cmd({ pattern: 'deepseek', alias: ['ds'], desc: 'Chat with DeepSeek AI', categor
 async (conn, mek, m, { reply, args, quoted, from }) => {
     const q = args.join(' ') || quoted?.text;
     if (!q) return reply(`❌ Usage: .deepseek <your question>`);
-    if (looksLikeIdentityQuestion(q)) return reply(aiReply('DEEPSEEK AI', identityAnswer(q)));
+    if (looksLikeIdentityQuestion(q)) {
+        try {
+            const answer = await reliableAIFallback(identityPrompt(q));
+            if (answer) return reply(aiReply('DEEPSEEK AI', answer));
+        } catch {}
+        return reply(aiReply('DEEPSEEK AI', identityAnswer(q)));
+    }
     try {
         await conn.sendMessage(from, { react: { text: '⏳', key: mek.key } });
         const prompt = withLanguageMatch(q);
@@ -129,7 +148,13 @@ cmd({ pattern: 'gemini', alias: ['gem', 'google-ai'], desc: 'Chat with Gemini AI
 async (conn, mek, m, { reply, args, quoted, from }) => {
     const q = args.join(' ') || quoted?.text;
     if (!q) return reply(`❌ Usage: .gemini <your question>`);
-    if (looksLikeIdentityQuestion(q)) return reply(aiReply('GEMINI', identityAnswer(q)));
+    if (looksLikeIdentityQuestion(q)) {
+        try {
+            const answer = await reliableAIFallback(identityPrompt(q));
+            if (answer) return reply(aiReply('GEMINI', answer));
+        } catch {}
+        return reply(aiReply('GEMINI', identityAnswer(q)));
+    }
     try {
         await conn.sendMessage(from, { react: { text: '⏳', key: mek.key } });
         const prompt = withLanguageMatch(q);

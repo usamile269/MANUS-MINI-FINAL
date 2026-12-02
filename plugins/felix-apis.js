@@ -2,7 +2,7 @@ const { cmd } = require('../ahmad-core');
 const axios = require('axios');
 const config = require('../config');
 const { randomFooter } = require('../lib/menu-styles');
-const { looksLikeIdentityQuestion, identityAnswer } = require('../lib/ai-persona');
+const { looksLikeIdentityQuestion, identityAnswer, identityPrompt } = require('../lib/ai-persona');
 const { smartAI, pollinationsReply, looksLikeErrorPayload } = require('../lib/ai-provider');
 const { plainAIResponse } = require('../lib/plain-ai-response');
 
@@ -411,10 +411,16 @@ cmd({
         const query = args.join(" ");
         if (!query) return reply("❌ Use: .ai <your question>");
 
-        // Identity questions answered directly — guaranteed correct,
-        // doesn't depend on the free API following instructions reliably.
+        // Identity questions — 🆕 2026-12-02 (Bunty: "koi fix message
+        // nahi ho, AI naturally bataye"): the AI itself answers from the
+        // identity facts; the canned text is only the last-resort
+        // fallback when every AI backend has failed.
         if (looksLikeIdentityQuestion(query)) {
-            return reply(plainAIResponse(identityAnswer(query)));
+            let ans = null;
+            try { ans = await smartAI(identityPrompt(query)); } catch (e) { console.log('[AI] identity smartAI failed:', e.message); }
+            if (!ans || looksLikeErrorPayload(ans)) { try { ans = await pollinationsReply(identityPrompt(query)); } catch (e) {} }
+            if (!ans || looksLikeErrorPayload(ans)) ans = identityAnswer(query);
+            return reply(plainAIResponse(ans));
         }
 
         await conn.sendMessage(from, { react: { text: "🤖", key: m.key } });

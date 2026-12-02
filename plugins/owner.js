@@ -958,18 +958,16 @@ cmd({
 }, async (conn, mek, m, { reply, config }) => {
     // Made public — this is a credits/about card, not a sensitive owner
     // control, so no reason to gate it behind isOwner.
+    // 🆕 2026-12-02: professional box style (Bunty's pick — matches the
+    // .menu box look), replacing the old hype lines.
     reply(
-        `👑 ${toFancy('Owner Info')}\n\n` +
-        `📱 ${toFancy('Number')}: +${config.OWNER_NUMBER}\n` +
-        `🤖 ${toFancy('Bot Name')}: ${BOT}\n` +
-        `🔢 ${toFancy('Total Owners')}: ${ownerList.size}\n\n` +
-        `✨ *Bunty Ahmad always on top* ✨\n` +
-        `👨‍💻 He's the developer behind this bot\n` +
-        `🔥 Built with passion, coded with skill\n` +
-        `🚀 Always improving, always shipping\n` +
-        `💎 Respect the grind, respect the hustle\n` +
-        `🙏 Say thanks — he built this for you\n\n` +
-        `_${FOOTER}_`
+        `╭──〔 ${toFancy('Owner Info')} 〕──╮\n` +
+        `│ 👤 ${toFancy('Owner')}: Ahmad\n` +
+        `│ 📱 ${toFancy('Number')}: +${config.OWNER_NUMBER}\n` +
+        `│ 🤖 ${toFancy('Bot')}: ${BOT}\n` +
+        `│ 👨‍💻 ${toFancy('Developer')}: Dev Ahmad\n` +
+        `╰──────────────╯\n` +
+        `${toFancy('Powered by')} ${BOT}`
     );
 });
 
