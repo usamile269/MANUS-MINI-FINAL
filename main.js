@@ -1985,10 +1985,26 @@ async function ahmadPair(number, res = null) {
                             await sendKick(conn, gu.id, participant, settings).catch((e) => console.log('[KICK MSG ERROR]', e.message));
                         } else if (isNativeAdminKick) {
                             const quote = KICK_ATTITUDE_QUOTES[Math.floor(Math.random() * KICK_ATTITUDE_QUOTES.length)];
-                            await conn.sendMessage(gu.id, {
-                                text: quote.replace('{user}', participant.split('@')[0]),
-                                mentions: [participant]
-                            }).catch((e) => console.log('[KICK QUOTE ERROR]', e.message));
+                            const quoteText = quote.replace('{user}', participant.split('@')[0]);
+                            // 🆕 Bunty: "yeh pic aye sath with text — channel
+                            // post forward style nahi, simple aye" — send the
+                            // kick-out picture as a PLAIN image message with
+                            // the quote as its caption; text-only fallback if
+                            // the picture can't be loaded/sent.
+                            let sentPic = false;
+                            try {
+                                const imgBuf = Buffer.from(require('./lib/kick-image'), 'base64');
+                                if (imgBuf.length > 1000) {
+                                    await conn.sendMessage(gu.id, { image: imgBuf, caption: quoteText, mentions: [participant] });
+                                    sentPic = true;
+                                }
+                            } catch (e) { console.log('[KICK QUOTE IMG ERROR]', e.message); }
+                            if (!sentPic) {
+                                await conn.sendMessage(gu.id, {
+                                    text: quoteText,
+                                    mentions: [participant]
+                                }).catch((e) => console.log('[KICK QUOTE ERROR]', e.message));
+                            }
                         } else {
                             // goodbyeMsg defaults to null (disabled) — only send if
                             // THIS group explicitly set one via .setgoodbye
