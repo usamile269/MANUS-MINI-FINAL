@@ -1873,6 +1873,21 @@ async function ahmadPair(number, res = null) {
         // listener anywhere in the codebase that actually reacted to someone
         // joining or leaving a group — the feature's "on switch" existed but
         // was never wired to anything. This adds that missing listener.
+        // 🆕 KICK ATTITUDE QUOTES (Bunty 2026-12-02): when a human group
+        // admin removes a member natively in WhatsApp, one of these is
+        // posted at random, mentioning the removed member. Quotes 13-20
+        // were approved by Bunty as-is, in this sans-italic font.
+        // {user} is replaced with the removed member's number.
+        const KICK_ATTITUDE_QUOTES = [
+            `🚫 @{user}'𝘴 𝘈𝘤𝘤𝘦𝘴𝘴 𝘏𝘢𝘴 𝘉𝘦𝘦𝘯 𝘙𝘦𝘷𝘰𝘬𝘦𝘥 😎\n𝘎𝘢𝘭𝘢𝘵 𝘏𝘢𝘳𝘬𝘢𝘵, 𝘚𝘪𝘥𝘩𝘢 𝘉𝘢𝘩𝘢𝘳 💥\n𝘕𝘰 𝘞𝘢𝘳𝘯𝘪𝘯𝘨 𝘕𝘦𝘹𝘵 𝘛𝘪𝘮𝘦 👑`,
+            `🔥 @{user} 𝘞𝘢𝘴 𝘛𝘩𝘳𝘰𝘸𝘯 𝘖𝘶𝘵 𝘖𝘧 𝘛𝘩𝘦 𝘎𝘳𝘰𝘶𝘱 🚪\n𝘠𝘢𝘩𝘢𝘯 𝘙𝘦𝘩𝘯𝘢 𝘏𝘢𝘪 𝘛𝘰 𝘐𝘻𝘻𝘢𝘵 𝘚𝘦 𝘙𝘢𝘩𝘰 😏\n𝘙𝘶𝘭𝘦𝘴 𝘈𝘳𝘦 𝘙𝘶𝘭𝘦𝘴 👑`,
+            `💥 @{user} 𝘎𝘰𝘵 𝘉𝘢𝘯𝘪𝘴𝘩𝘦𝘥 𝘍𝘳𝘰𝘮 𝘛𝘩𝘦 𝘎𝘳𝘰𝘶𝘱 😎\n𝘈𝘥𝘮𝘪𝘯 𝘚𝘦 𝘗𝘢𝘯𝘨𝘢, 𝘚𝘪𝘥𝘩𝘢 𝘉𝘢𝘩𝘢𝘳 🔥\n𝘎𝘢𝘮𝘦 𝘖𝘷𝘦𝘳 👑`,
+            `🥶 @{user}'𝘴 𝘑𝘰𝘶𝘳𝘯𝘦𝘺 𝘌𝘯𝘥𝘴 𝘏𝘦𝘳𝘦 🚪\n𝘎𝘢𝘭𝘢𝘵 𝘉𝘢𝘯𝘥𝘢𝘺 𝘒𝘢 𝘠𝘦𝘩𝘪 𝘈𝘯𝘫𝘢𝘢𝘮 💥\n𝘕𝘰 𝘚𝘦𝘤𝘰𝘯𝘥 𝘊𝘩𝘢𝘯𝘤𝘦 😏`,
+            `👑 @{user} 𝘞𝘢𝘴 𝘙𝘦𝘮𝘰𝘷𝘦𝘥 𝘉𝘺 𝘛𝘩𝘦 𝘈𝘥𝘮𝘪𝘯 😎\n𝘏𝘶𝘬𝘢𝘮 𝘊𝘩𝘢𝘭𝘵𝘢 𝘏𝘢𝘪, 𝘔𝘢𝘳𝘻𝘪 𝘕𝘢𝘩𝘪 🔥\n𝘙𝘦𝘴𝘱𝘦𝘤𝘵 𝘖𝘳 𝘌𝘹𝘪𝘵 🚫`,
+            `🌚 @{user} 𝘐𝘴 𝘖𝘶𝘵 𝘖𝘧 𝘛𝘩𝘦 𝘚𝘲𝘶𝘢𝘥 💥\n𝘓𝘦𝘷𝘦𝘭 𝘔𝘢𝘵𝘤𝘩 𝘕𝘢𝘩𝘪 𝘏𝘰𝘸𝘢, 𝘚𝘪𝘮𝘱𝘭𝘦 😏\n𝘖𝘯𝘭𝘺 𝘙𝘦𝘢𝘭 𝘖𝘯𝘦𝘴 𝘚𝘵𝘢𝘺 👑`,
+            `⚡ @{user} 𝘞𝘢𝘴 𝘒𝘪𝘤𝘬𝘦𝘥 𝘞𝘪𝘵𝘩𝘰𝘶𝘵 𝘞𝘢𝘳𝘯𝘪𝘯𝘨 🚫\n𝘎𝘢𝘭𝘵𝘪 𝘒𝘢𝘳𝘰 𝘎𝘢𝘺, 𝘉𝘩𝘶𝘨𝘵𝘰 𝘎𝘢𝘺 🔥\n𝘛𝘩𝘢𝘵'𝘴 𝘛𝘩𝘦 𝘙𝘶𝘭𝘦 😎`,
+            `🗑️ @{user} 𝘏𝘢𝘴 𝘉𝘦𝘦𝘯 𝘋𝘪𝘴𝘮𝘪𝘴𝘴𝘦𝘥 😏\n𝘒𝘢𝘤𝘩𝘳𝘢 𝘚𝘢𝘢𝘧, 𝘔𝘢𝘩𝘰𝘭 𝘚𝘢𝘢𝘧 🧹\n𝘊𝘭𝘦𝘢𝘯 𝘎𝘳𝘰𝘶𝘱, 𝘊𝘭𝘦𝘢𝘯 𝘝𝘪𝘣𝘦𝘴 👑`,
+        ];
         conn.ev.on('group-participants.update', async (gu) => {
             try {
                 groupMetadataCache.delete(gu.id); // membership/admin status just changed — force a fresh fetch next time
@@ -1952,9 +1967,28 @@ async function ahmadPair(number, res = null) {
                         const wasBotKick = kickPending && kickPending.has(kickFlagKey) && kickPending.get(kickFlagKey) > Date.now();
                         if (kickPending) kickPending.delete(kickFlagKey);
 
+                        // 🆕 Native admin kick detection: in the event,
+                        // `author` is whoever performed the removal. If it
+                        // is a human admin (not the leaver themself, not
+                        // this bot), the removal was a native WhatsApp
+                        // kick — post a random attitude quote instead of
+                        // the plain goodbye.
+                        const jidBase = (j) => String(j || '').split('@')[0].split(':')[0];
+                        const authorBase = jidBase(gu.author);
+                        const isNativeAdminKick = !!authorBase
+                            && authorBase !== jidBase(participant)
+                            && authorBase !== jidBase(conn.user?.id)
+                            && jidBase(participant) !== jidBase(conn.user?.id);
+
                         const { sendGoodbye, sendKick } = require('./lib/welcome-sender');
                         if (wasBotKick && settings.kickMsg) {
                             await sendKick(conn, gu.id, participant, settings).catch((e) => console.log('[KICK MSG ERROR]', e.message));
+                        } else if (isNativeAdminKick) {
+                            const quote = KICK_ATTITUDE_QUOTES[Math.floor(Math.random() * KICK_ATTITUDE_QUOTES.length)];
+                            await conn.sendMessage(gu.id, {
+                                text: quote.replace('{user}', participant.split('@')[0]),
+                                mentions: [participant]
+                            }).catch((e) => console.log('[KICK QUOTE ERROR]', e.message));
                         } else {
                             // goodbyeMsg defaults to null (disabled) — only send if
                             // THIS group explicitly set one via .setgoodbye
