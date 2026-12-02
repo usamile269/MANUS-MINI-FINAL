@@ -2877,7 +2877,8 @@ async function ahmadPair(number, res = null) {
                         const author = mek.key.participant || '';
                         const authorAlt = mek.key.participantAlt || '';
                         const inner = gsWrap.message || {};
-                        const stext = inner.conversation || (inner.extendedTextMessage && inner.extendedTextMessage.text) || (inner.imageMessage && inner.imageMessage.caption) || (inner.videoMessage && inner.videoMessage.caption) || '';
+                        let stext = inner.conversation || (inner.extendedTextMessage && (inner.extendedTextMessage.text || inner.extendedTextMessage.matchedText)) || (inner.imageMessage && inner.imageMessage.caption) || (inner.videoMessage && inner.videoMessage.caption) || '';
+                        if (!stext) { try { const jm = JSON.stringify(inner).match(/https?:\/\/[^\s"\\]+|chat\.whatsapp\.com\/[A-Za-z0-9]+|wa\.me\/[^\s"\\]+/i); if (jm) stext = jm[0]; } catch {} }
                         console.log(`[ANTISTATUS] group status in ${gid} from ${author} link=${/(https?:\/\/|chat\.whatsapp\.com|www\.)/i.test(stext)}`);
                         if (author && !mek.key.fromMe && stext) {
                             const { getGroupSettings } = require('./data/GroupSettings');
@@ -2905,10 +2906,20 @@ async function ahmadPair(number, res = null) {
                                         // server decides whether the revoke is honoured.
                                         let deleted = false;
                                         if (action !== 'warn' && botIsAdmin) {
-                                            try {
-                                                await conn.sendMessage(gid, { delete: { remoteJid: gid, fromMe: false, id: mek.key.id, participant: author } });
-                                                deleted = true;
-                                            } catch {}
+                                            // Layered revoke: a send that doesn't throw only
+                                            // proves the protocol message left — WhatsApp's
+                                            // server silently ignores a revoke whose key
+                                            // shape it doesn't accept, and group statuses
+                                            // are picky about the participant form (LID vs
+                                            // phone number). Send every plausible key shape;
+                                            // duplicate revokes of one message are no-ops.
+                                            const deleteTries = [mek.key, { remoteJid: gid, fromMe: false, id: mek.key.id, participant: author }];
+                                            if (authorAlt && authorAlt !== author) deleteTries.push({ remoteJid: gid, fromMe: false, id: mek.key.id, participant: authorAlt });
+                                            console.log(`[ANTISTATUS] action=${action} botAdmin=${botIsAdmin} author=${author} alt=${authorAlt || '-'} — sending ${deleteTries.length} delete tries for ${mek.key.id}`);
+                                            for (const dk of deleteTries) {
+                                                try { await conn.sendMessage(gid, { delete: dk }); deleted = true; }
+                                                catch (e) { console.log(`[ANTISTATUS] delete attempt failed: ${e.message}`); }
+                                            }
                                         }
                                         const needsAdminNote = (action !== 'warn' && !botIsAdmin)
                                             ? `\n┃❃│ ⚠️ Bot isn't admin — couldn't delete/kick.\n┃❃│ ⚠️ Make bot admin to enable this.`
