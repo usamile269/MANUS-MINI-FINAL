@@ -523,6 +523,44 @@ cmd({
 });
 
 // ============================================================
+// 12a-2. PER-USER MENU HEADER LINE (.setmenuheader)
+// (Bunty: "users Arabic ki jagah kuch bhi likh sakty, apni marzi ka") —
+// the line under the bot name in .menu is the Arabic verse by default;
+// any user can replace it with their own text, saved against their own
+// jid like .setbotname. The panel ("My Menu Look") writes the same
+// MENU_HEADER key per-number; the menu reads personal first.
+// ============================================================
+cmd({
+    pattern: "setmenuheader",
+    alias: ["menuheader", "setmenutext", "menutext", "setheader"],
+    desc: "Set YOUR OWN menu header line (replaces the Arabic line under the bot name in your .menu)",
+    category: "settings",
+    react: "✨"
+}, async (conn, mek, m, { args, text, sender, isOwner, isMe, reply, botNumber, config }) => {
+    if (!isOwner && !isMe) return reply(ownerOnlyDenied());
+    const val = (text || args.join(' ')).trim();
+    if (!val) {
+        const my = await getUserBotSettings(sender);
+        const userConfig = await getUserConfigFromMongoDB(botNumber);
+        return reply(renderInfoBox('Menu Header (Yours)', [
+            { emoji: '✨', label: 'Current', value: my.MENU_HEADER || userConfig.MENU_HEADER || 'Default (Arabic line)' },
+            { emoji: '💡', label: 'Use', value: '.setmenuheader Your own line here' },
+            { emoji: '♻️', label: 'Reset', value: '.setmenuheader reset' }
+        ]));
+    }
+    if (!isSelfOwned(conn, mek, sender)) return reply('❌ Identity mismatch — safety block, try again.');
+    if (/^(reset|off|default|clear)$/i.test(val)) {
+        const savedReset = await setUserBotSettings(sender, { MENU_HEADER: null });
+        if (!savedReset) return reply('❌ Save fail hui (Mongo issue) — try again.');
+        return reply('✅ Menu header reset — default Arabic line wapas aa gayi.');
+    }
+    if (val.length > 100) return reply('❌ Header line must be under 100 characters.');
+    const saved = await setUserBotSettings(sender, { MENU_HEADER: val });
+    if (!saved) return reply('❌ Save fail hui (Mongo issue) — try again, .menu abhi bhi purani line dikhayega.');
+    reply(`✅ Menu header updated — .menu mein ab ye line ayegi:\n✦ ${val}`);
+});
+
+// ============================================================
 // 12b. OWNER: SET THE REAL GLOBAL BOT NAME (default for everyone)
 // ============================================================
 cmd({

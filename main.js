@@ -4776,7 +4776,7 @@ router.get('/panel-data', adminRateLimit, async (req, res) => {
         const persona = {}; for (const k of PANEL_PERSONA_KEYS) persona[k] = cfg[k] !== undefined ? cfg[k] : '';
         const panelSince = await getPanelCreatedAt(number).catch(() => null);
         const notice = await getPanelNotice().catch(() => null);
-        return res.json({ status: 'success', generatedAt: new Date().toISOString(), number, name, pic, connected, uptimeSec: st.uptime || 0, connectionTime: st.connectionTime || null, panelSince, settings, persona, groups, usage, notice, hasMenuImage: !!cfg.MENU_IMAGE, hasMenuAudio: !!cfg.MENU_AUDIO, hasMenuVideo: !!cfg.MENU_VIDEO });
+        return res.json({ status: 'success', generatedAt: new Date().toISOString(), number, name, pic, connected, uptimeSec: st.uptime || 0, connectionTime: st.connectionTime || null, panelSince, settings, persona, groups, usage, notice, hasMenuImage: !!cfg.MENU_IMAGE, hasMenuAudio: !!cfg.MENU_AUDIO, hasMenuVideo: !!cfg.MENU_VIDEO, menuHeader: cfg.MENU_HEADER || '' });
     } catch (e) { return res.status(500).json({ status: 'error', message: 'Failed to load your panel' }); }
 });
 router.post('/panel-action', adminRateLimit, express.json({ limit: '13mb' }), async (req, res) => {
@@ -4827,6 +4827,14 @@ router.post('/panel-action', adminRateLimit, express.json({ limit: '13mb' }), as
             if (b64.length > cap) return res.status(400).json({ status: 'error', message: 'File is too large' });
             await updateUserConfigInMongoDB(number, { [key]: b64 });
             return res.json({ status: 'success' });
+        }
+        if (action === 'menu-header') {
+            // The line under the bot name in .menu — the user's own text
+            // replaces the default Arabic verse (same MENU_HEADER key the
+            // .setmenuheader command writes per-jid; menu reads jid first).
+            const t = String(b.text || '').trim().slice(0, 100);
+            await updateUserConfigInMongoDB(number, { MENU_HEADER: t || null });
+            return res.json({ status: 'success', message: t ? 'Menu header saved' : 'Menu header reset — the default line will be used' });
         }
         if (action === 'reconnect') {
             if (connected) return res.json({ status: 'success', message: 'Already connected' });

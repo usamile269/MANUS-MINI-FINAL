@@ -47,6 +47,10 @@ cmd({
         const botName = /mini\s+ahmad\s+v0?77/i.test(String(configuredBotName))
             ? '𝘼𝙝𝙢𝙖𝙙 𝙈𝘿'
             : configuredBotName;
+        // Per-user menu header line (.setmenuheader / panel "My Menu Look"):
+        // the user's own text replaces the default Arabic verse under the
+        // bot name. Personal (per-jid) wins over the per-number panel value.
+        const headerLine = myConfig.MENU_HEADER || userConfig.MENU_HEADER || null;
 
         let totalCommands = 0;
         let grouped = {};
@@ -115,7 +119,8 @@ cmd({
             grouped,
             categoryDisplay,
             senderJid: m.sender,
-            senderName: m.pushName || null
+            senderName: m.pushName || null,
+            headerLine
         });
 
         // ✅ Send menu with video/image + channel forward style
