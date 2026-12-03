@@ -4221,7 +4221,16 @@ router.get('/disconnect', requireAdminOrApiKey, adminRateLimit, async (req, res)
     const { number } = req.query;
     if (!number) return res.status(400).json({ error: 'Number required' });
     const n = number.replace(/[^0-9]/g, '');
-    if (!activeSockets.has(n)) return res.status(404).json({ error: 'Not found' });
+    if (!activeSockets.has(n)) {
+        // Socket is not live at this moment (dropped / mid-reconnect) — still wipe
+        // the saved session, otherwise a corrupt one restores itself on reconnect
+        // and the dashboard Delete button dead-ends with "Not found".
+        try {
+            connectionOpenState.delete(n); socketCreationTime.delete(n); lastActivityAt.delete(n);
+            await removeNumberFromMongoDB(n); await deleteSessionFromMongoDB(n);
+            return res.json({ status: 'success', message: 'Session data deleted (was not connected)' });
+        } catch (e) { return res.status(500).json({ error: 'Failed to disconnect' }); }
+    }
     try {
         const socket = activeSockets.get(n);
         await socket.ws.close(); socket.ev.removeAllListeners();
