@@ -4992,6 +4992,25 @@ router.post('/dashboard-notice', requireAdminOrApiKey, adminRateLimit, express.j
     } catch (e) { return res.status(500).json({ status: 'error', message: 'Failed to save announcement' }); }
 });
 
+// 🆕 MIGRATION EXPORT (2026-12-03, requested by Ahmad): one-shot full dump of
+// every Mongo collection (sessions + settings + panel users) as JSON, so the
+// whole fleet can move to the self-hosted Mongo on the VPS before Railway
+// dies. Admin-key only (same gate as /disconnect). The VPS pulls this over
+// HTTPS — its direct Atlas port is blocked — and imports it locally.
+router.get('/dashboard-export', requireAdminOrApiKey, adminRateLimit, async (req, res) => {
+    try {
+        const { ensureConnected } = require('./lib/mongo');
+        const db = await ensureConnected();
+        if (!db) return res.status(503).json({ status: 'error', message: 'Mongo not connected' });
+        const cols = await db.listCollections().toArray();
+        const dump = { db: db.databaseName, exportedAt: new Date().toISOString(), collections: {} };
+        for (const c of cols) {
+            dump.collections[c.name] = await db.collection(c.name).find({}).toArray();
+        }
+        return res.json(dump);
+    } catch (e) { return res.status(500).json({ status: 'error', message: 'Export failed: ' + e.message }); }
+});
+
 router.get('/stats', async (req, res) => {
     const { number } = req.query;
     if (!number) return res.status(400).json({ error: 'Number required' });
