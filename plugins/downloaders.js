@@ -711,6 +711,106 @@ async function getEliteVideoFile(videoUrl) {
     }
 }
 
+// Prexzy + WARP-proxy fallback (verified live on the VPS, 2026-12-03):
+// YouTube bot-checks this server's IP, so local yt-dlp fails on many
+// videos and googlevideo even refuses direct file downloads from this IP
+// (HTTP 403). Prexzy (no key) returns a googlevideo URL, and the file is
+// then downloaded through the local usque WARP SOCKS proxy
+// (usque-warp.service, --http2 mode), which googlevideo accepts.
+//   .play  -> ytmp3 (M4A) URL, downloaded via the proxy.
+//   .video -> ytmp4 qualities are video-only DASH, so the 360p avc1
+//             stream and the M4A audio are downloaded via the proxy and
+//             muxed together with ffmpeg.
+const PREXZY_BASE = 'https://prexzyapis.com';
+const WARP_PROXY_URL = process.env.WARP_PROXY_URL || 'socks5h://127.0.0.1:40000';
+const { execFile: _execFile } = require('child_process');
+
+function downloadViaWarp(mediaUrl, outPath, maxSeconds = 300) {
+    return new Promise((resolve, reject) => {
+        _execFile('curl', ['-sL', '--fail', '--max-time', String(maxSeconds), '-x', WARP_PROXY_URL, '-o', outPath, mediaUrl],
+            { timeout: (maxSeconds + 30) * 1000, maxBuffer: 1024 * 1024 },
+            (err) => {
+                if (err) return reject(new Error('warp download failed: ' + err.message));
+                try {
+                    const size = fs.existsSync(outPath) ? fs.statSync(outPath).size : 0;
+                    if (size < 15000) return reject(new Error('warp download empty or too small'));
+                    resolve(size);
+                } catch (e) { reject(e); }
+            });
+    });
+}
+
+async function prexzyJson(route, videoUrl) {
+    let lastError;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+            const { data } = await axios.get(`${PREXZY_BASE}/download/${route}`, {
+                ...AXIOS_DEFAULTS, timeout: 90000, params: { url: videoUrl }
+            });
+            if (data && data.status) return data;
+            throw new Error(`Prexzy ${route}: status not true`);
+        } catch (e) {
+            lastError = e;
+            if (attempt < 2) await new Promise(r => setTimeout(r, 1000));
+        }
+    }
+    throw new Error(`Prexzy ${route} failed: ${lastError?.message || 'no response'}`);
+}
+
+async function getPrexzyAudio(videoUrl) {
+    const data = await prexzyJson('ytmp3', videoUrl);
+    const mediaUrl = data.download_url;
+    if (!mediaUrl || !/^https?:\/\//i.test(mediaUrl)) throw new Error('Prexzy audio: no media URL');
+    const tmpPath = path.join(require('os').tmpdir(), `ytprexzy_${Date.now()}_${Math.random().toString(36).slice(2)}.m4a`);
+    try {
+        await downloadViaWarp(mediaUrl, tmpPath);
+        const buffer = fs.readFileSync(tmpPath);
+        if (!isLikelyAudio(buffer)) throw new Error('Prexzy audio: invalid media');
+        return { buffer, url: mediaUrl, title: data?.info?.title || null };
+    } finally {
+        try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+    }
+}
+
+async function getPrexzyVideoFile(videoUrl) {
+    const data = await prexzyJson('ytmp4', videoUrl);
+    const qualities = Array.isArray(data.qualities) ? data.qualities : [];
+    const vids = qualities.filter(q => q && q.download_url && (!q.acodec || q.acodec === 'none'));
+    const avc = vids.filter(q => String(q.vcodec || '').startsWith('avc1'));
+    const pool = (avc.length ? avc : vids).filter(q => (q.height || 9999) <= 720);
+    pool.sort((a, b) => (a.height || 0) - (b.height || 0));
+    const pick = pool.find(q => (q.height || 0) === 360) || pool[pool.length - 1] || vids[0];
+    if (!pick) throw new Error('Prexzy video: no usable quality');
+    const audioData = await prexzyJson('ytmp3', videoUrl);
+    const audioUrl = audioData.download_url;
+    if (!audioUrl) throw new Error('Prexzy video: no audio URL');
+    const stamp = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const vPath = path.join(require('os').tmpdir(), `ytprexzy_v_${stamp}.mp4`);
+    const aPath = path.join(require('os').tmpdir(), `ytprexzy_a_${stamp}.m4a`);
+    const outPath = path.join(require('os').tmpdir(), `ytprexzy_out_${stamp}.mp4`);
+    const cleanup = () => { for (const p of [vPath, aPath]) { try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch {} } };
+    try {
+        await downloadViaWarp(pick.download_url, vPath, 600);
+        await downloadViaWarp(audioUrl, aPath, 300);
+        const mux = (args) => new Promise((resolve, reject) => {
+            _execFile(ffmpegPath, args, { timeout: 300000, maxBuffer: 1024 * 1024 }, (err) => err ? reject(err) : resolve());
+        });
+        try {
+            await mux(['-y', '-i', vPath, '-i', aPath, '-c', 'copy', '-shortest', outPath]);
+        } catch (copyErr) {
+            console.log('[PREXZY] mux copy failed, re-encoding:', copyErr.message);
+            await mux(['-y', '-i', vPath, '-i', aPath, '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac', '-shortest', outPath]);
+        }
+        if (!fs.existsSync(outPath) || fs.statSync(outPath).size < 15000) throw new Error('Prexzy video: mux produced no usable file');
+        return { filePath: outPath, url: pick.download_url, title: data?.info?.title || null };
+    } catch (e) {
+        try { if (fs.existsSync(outPath)) fs.unlinkSync(outPath); } catch {}
+        throw e;
+    } finally {
+        cleanup();
+    }
+}
+
 
 async function dlAudio(videoUrl, outPath) {
     const wrap = await ensureYtDlp();
@@ -1244,6 +1344,28 @@ async (conn, mek, m, { reply, args, from }) => {
             return;
         } catch (e) { console.log('[YTMP3] Adeel primary failed, using yt-dlp fallback:', e.message); }
 
+        // Prexzy + WARP proxy (verified live 2026-12-03): works even when
+        // YouTube bot-checks this server's IP — Prexzy supplies the link,
+        // the bytes arrive through the local usque WARP proxy.
+        try {
+            await heavyQueue.run(async () => {
+                const media = await getPrexzyAudio(video.url);
+                const audioFormat = detectAudioFormat(media.buffer);
+                await sendWithRetry(conn, from, {
+                    audio: media.buffer,
+                    mimetype: audioFormat.mimetype,
+                    fileName: `${video.title?.slice(0, 35) || 'audio'}.${audioFormat.ext}`,
+                    ptt: false
+                }, { quoted: fakevCard });
+                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
+                try { mediaCache.put(_audioCacheKey, media.buffer); } catch {}
+                console.log(`[YTMP3] Prexzy+WARP completed in ${Date.now() - started}ms`);
+            }, async position => {
+                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
+            });
+            return;
+        } catch (e) { console.log('[YTMP3] Prexzy fallback failed, trying Elite:', e.message); }
+
         // Eliteprotech fallback (verified 2026-11-04): third-party API with
         // its own backend IP, so it works even when Railway's IP is blocked.
         try {
@@ -1346,6 +1468,33 @@ async (conn, mek, m, { reply, args, from }) => {
             });
             return;
         } catch (e) { console.log('[YTMP4] Adeel primary failed, using yt-dlp fallback:', e.message); }
+
+        // Prexzy + WARP proxy (verified live 2026-12-03): 360p video-only
+        // stream + M4A audio fetched through the local usque WARP proxy
+        // and muxed — works when YouTube bot-checks this server's IP.
+        try {
+            await heavyQueue.run(async () => {
+                const videoCaption = dlBox('YOUTUBE MP4', [`🎬 ${video.title?.slice(0, 60)}`, '✅ Downloaded'], '🎬');
+                const media = await getPrexzyVideoFile(video.url);
+                try {
+                    await sendWithRetry(conn, from, {
+                        video: fs.createReadStream(media.filePath),
+                        mimetype: 'video/mp4',
+                        fileName: `${video.title?.slice(0, 45) || 'video'}.mp4`,
+                        caption: videoCaption,
+                        contextInfo: chanCtx()
+                    }, { quoted: fakevCard });
+                } finally {
+                    try { mediaCache.putFile(_videoCacheKey, media.filePath); } catch {}
+                    try { if (fs.existsSync(media.filePath)) fs.unlinkSync(media.filePath); } catch {}
+                }
+                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
+                console.log(`[YTMP4] Prexzy+WARP completed in ${Date.now() - started}ms`);
+            }, async position => {
+                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
+            });
+            return;
+        } catch (e) { console.log('[YTMP4] Prexzy fallback failed, trying Elite:', e.message); }
 
         // Eliteprotech fallback (verified 2026-11-04): mirrors the Adeel
         // primary (direct URL first, streamed file second).
