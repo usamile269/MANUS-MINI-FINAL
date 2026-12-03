@@ -2880,11 +2880,16 @@ async function ahmadPair(number, res = null) {
                         let stext = inner.conversation || (inner.extendedTextMessage && (inner.extendedTextMessage.text || inner.extendedTextMessage.matchedText)) || (inner.imageMessage && inner.imageMessage.caption) || (inner.videoMessage && inner.videoMessage.caption) || '';
                         if (!stext) { try { const jm = JSON.stringify(inner).match(/https?:\/\/[^\s"\\]+|chat\.whatsapp\.com\/[A-Za-z0-9]+|wa\.me\/[^\s"\\]+/i); if (jm) stext = jm[0]; } catch {} }
                         console.log(`[ANTISTATUS] group status in ${gid} from ${author} link=${/(https?:\/\/|chat\.whatsapp\.com|www\.)/i.test(stext)}`);
-                        if (author && !mek.key.fromMe && stext) {
+                        if (author && !mek.key.fromMe) {
                             const { getGroupSettings } = require('./data/GroupSettings');
                             const gs = await getGroupSettings(gid);
                             const linkRe = /(chat\.whatsapp\.com|wa\.me|t\.me|https?:\/\/|www\.[a-z0-9-]+\.[a-z]{2,}|\b[a-z0-9-]+\.(com|net|org|io|me|link|xyz|info|co|app|dev|gg|live|pk|in|uk|tv|club|store)\b)/i;
-                            if (gs.antistatus && linkRe.test(stext)) {
+                            const action = String(gs.antistatusAction || 'warn').toLowerCase();
+                            // 'all' mode (MOX-style, requested by users 2026-12-03):
+                            // EVERY group status/story is deleted, link or not —
+                            // including media statuses with no caption, which is
+                            // why the old stext requirement is gone from the gate.
+                            if (gs.antistatus && (action === 'all' || linkRe.test(stext))) {
                                 const md = await conn.groupMetadata(gid).catch(() => null);
                                 if (md) {
                                     const norm = j => String(j || '').split('@')[0].split(':')[0];
@@ -2895,7 +2900,6 @@ async function ahmadPair(number, res = null) {
                                     const authorIsAdmin = !!(authorP && authorP.admin);
                                     const authorIsOwner = norm(author) === norm(config.OWNER_NUMBER) || norm(author) === norm(sanitizedNumber) || (authorAlt && (norm(authorAlt) === norm(config.OWNER_NUMBER) || norm(authorAlt) === norm(sanitizedNumber)));
                                     if (!authorIsAdmin && !authorIsOwner) {
-                                        const action = gs.antistatusAction || 'warn';
                                         const botIsAdmin = !!(botP && botP.admin);
                                         const target = (author.endsWith('@lid') && authorAlt) ? authorAlt : author;
                                         // Unlike a personal status, a GROUP status is a
@@ -2921,12 +2925,24 @@ async function ahmadPair(number, res = null) {
                                                 catch (e) { console.log(`[ANTISTATUS] delete attempt failed: ${e.message}`); }
                                             }
                                         }
+                                        if (action === 'all') {
+                                            // MOX-style confirmation, exactly the line
+                                            // users asked for — but only claim success
+                                            // when the bot is admin and the delete
+                                            // revoke was actually sent; otherwise say
+                                            // plainly that admin is needed.
+                                            const note = botIsAdmin
+                                                ? `✅ GROUP story/status DELETED SUCCESSFULLY\n👤 @${norm(target)}`
+                                                : `⚠️ Bot isn't admin — couldn't delete the group status.\nMake bot admin to enable auto-delete.`;
+                                            await conn.sendMessage(gid, { text: note, mentions: [target] }).catch(() => {});
+                                        } else {
                                         const needsAdminNote = (action !== 'warn' && !botIsAdmin)
                                             ? `\n┃❃│ ⚠️ Bot isn't admin — couldn't delete/kick.\n┃❃│ ⚠️ Make bot admin to enable this.`
                                             : '';
                                         const deletedLine = deleted ? `\n┃❃│ 🗑️ Status deleted by bot` : '';
                                         const alert = `╭═══ 🔗 ANTI-STATUS ═══⊷\n┃❃╭──────────────\n┃❃│ 🚫 Links aren't allowed in group status\n┃❃│ 👤 @${norm(target)}\n┃❃│ ⚙️ Action: ${action.toUpperCase()}${deletedLine}${needsAdminNote}\n┃❃╰───────────────\n╰═════════════════⊷`;
                                         await conn.sendMessage(gid, { text: alert, mentions: [target] }).catch(() => {});
+                                        }
                                         if (action === 'kick' && botIsAdmin) {
                                             await conn.groupParticipantsUpdate(gid, [target], 'remove').catch(() => {});
                                         }

@@ -551,10 +551,10 @@ cmd({
 // antilink uses, alongside the member action.
 cmd({
     pattern: "antistatus",
-    desc: "🔗 Punish members who post links in the GROUP STATUS (warn/delete/kick)",
+    desc: "🔗 Punish links in GROUP STATUS (warn/delete/kick) — or 'all': delete EVERY group story/status",
     category: "settings",
     react: "🔗",
-    use: ".antistatus on/off/warn/delete/kick",
+    use: ".antistatus on/off/warn/delete/kick/all",
     filename: __filename
 }, async (conn, mek, m, { from, isGroup, isAdmins, isOwner, args, reply }) => {
     if (!isGroup) return fail(reply, "Run this INSIDE the group you want to configure.");
@@ -567,9 +567,9 @@ cmd({
     } else if (val === "off") {
         await setGroupSettings(scope, { antistatus: false });
         reply(box('ANTISTATUS', [`🔗 Status: ❌ OFF`]));
-    } else if (["warn", "delete", "kick"].includes(val)) {
+    } else if (["warn", "delete", "kick", "all"].includes(val)) {
         await setGroupSettings(scope, { antistatusAction: val, antistatus: true });
-        const actionDesc = { warn: 'Only a warning is posted in the group.', delete: 'The status is deleted + a warning is posted (bot must be admin).', kick: 'The status is deleted + the member is removed from the group (bot must be admin).' };
+        const actionDesc = { warn: 'Only a warning is posted in the group.', delete: 'The status is deleted + a warning is posted (bot must be admin).', kick: 'The status is deleted + the member is removed from the group (bot must be admin).', all: 'EVERY group story/status is auto-deleted — link or not (bot must be admin) — and a ✅ GROUP story/status DELETED SUCCESSFULLY note is posted. No warning, no kick.' };
         reply(box('ANTISTATUS ACTION', [`⚙️ Action: ${val.toUpperCase()}`, `💡 ${actionDesc[val]}`]));
     } else {
         const s = await getGroupSettings(scope);
@@ -578,7 +578,7 @@ cmd({
             `⚙️ Action: ${(s.antistatusAction || 'warn').toUpperCase()}`,
             `──────────────`,
             `💡 .antistatus on/off`,
-            `💡 .antistatus warn/delete/kick`
+            `💡 .antistatus warn/delete/kick/all`
         ]));
     }
 });
