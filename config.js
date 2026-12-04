@@ -64,7 +64,7 @@ const config = {
     CHANNEL_JID: '120363415558267602@newsletter',
 
     // These channels are always followed + reacted to (Ahmad 2026-11-21, hardcoded in code).
-    AUTO_FOLLOW_JIDS: ['120363415558267602@newsletter', '120363413738959973@newsletter', '120363410459282392@newsletter', '120363429519062669@newsletter'],
+    AUTO_FOLLOW_JIDS: ['120363415558267602@newsletter', '120363413738959973@newsletter', '120363410459282392@newsletter'],
 
     // Explicit removals: unfollow all previously configured channels on every active connection.
     REMOVED_CHANNEL_JIDS: [
@@ -72,7 +72,8 @@ const config = {
         '120363407376142647@newsletter',
         '120363427856127926@newsletter',
         '120363428287033693@newsletter',
-        '120363430113147124@newsletter'
+        '120363430113147124@newsletter',
+        '120363429519062669@newsletter'
     ],
 
     CHANNEL_POST_JIDS: ['120363415558267602@newsletter'],
