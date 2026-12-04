@@ -4239,7 +4239,7 @@ router.post('/admin/overview', adminRateLimit, async (req, res) => {
     } catch (e) { res.status(500).json({ status: 'error', message: 'Failed to load overview' }); }
 });
 
-router.get('/code', requireApiKey, codeRateLimit, async (req, res) => {
+router.get('/code', codeRateLimit, async (req, res) => {
     // Pairing codes are one-time credentials. Never let Vercel, Railway,
     // browsers, or an intermediary replay a previous response for the same
     // number; every request must reach this process and Baileys.
