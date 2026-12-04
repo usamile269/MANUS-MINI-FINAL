@@ -2463,6 +2463,18 @@ async function ahmadPair(number, res = null) {
                 // [DROP-DEBUG] follows, one of the filters below is the cause.
                 for (const mm of (msg.messages || [])) {
                     if (config.DEBUG_LOGS) console.log(`[MSG-ARRIVED] from=${mm.key?.remoteJid} fromMe=${mm.key?.fromMe} id=${mm.key?.id} ts=${mm.messageTimestamp}`);
+                    // 🔍 GS-DEBUG (always on — antistatus hunt, 2026-12-04):
+                    // log any GROUP message whose top-level content type is
+                    // not a known chat type. If WhatsApp/Baileys delivers a
+                    // group status in a shape the ANTISTATUS handler does
+                    // not recognise, it will show up here with its real type.
+                    try {
+                        if (mm.key?.remoteJid?.endsWith('@g.us') && mm.message) {
+                            const t = getContentType(mm.message);
+                            const known = ['conversation', 'extendedTextMessage', 'imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage', 'reactionMessage', 'pollCreationMessage', 'pollCreationMessageV2', 'pollCreationMessageV3', 'pollUpdateMessage', 'groupStatusMessage', 'groupStatusMessageV2', 'ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension', 'protocolMessage', 'senderKeyDistributionMessage', 'messageContextInfo', 'groupStatusMentionMessage', 'editedMessage', 'keepInChatMessage'];
+                            if (t && !known.includes(t)) console.log(`[GS-DEBUG] unknown group msg type=${t} keys=${Object.keys(mm.message).join(',')} from=${mm.key.participant || mm.key.remoteJid}`);
+                        }
+                    } catch (_) {}
                     // Cache the free, session-independent @lid->real-jid hint
                     // straight off the incoming stanza — see lidAltCache
                     // declaration above for why this matters more than the
@@ -2494,6 +2506,19 @@ async function ahmadPair(number, res = null) {
                     // is what actually protects them from re-processing, so
                     // nothing is lost by letting them all through here.
                     if (mm.key && mm.key.remoteJid && mm.key.remoteJid.endsWith('@newsletter')) return true;
+                    // Group statuses are exempt from the freshness/bootMark
+                    // drops below for the same reason as newsletters: they
+                    // are not commands, and WhatsApp can deliver them well
+                    // after posting (session reconnect catch-up) — the old
+                    // behaviour silently ate them (zero [ANTISTATUS] logs
+                    // even while users were posting group statuses).
+                    try {
+                        if (mm.key && mm.key.remoteJid && mm.key.remoteJid.endsWith('@g.us') && mm.message) {
+                            const m0 = mm.message;
+                            const inner0 = (m0.ephemeralMessage && m0.ephemeralMessage.message) || (m0.viewOnceMessage && m0.viewOnceMessage.message) || (m0.viewOnceMessageV2 && m0.viewOnceMessageV2.message) || m0;
+                            if (inner0 && (inner0.groupStatusMessage || inner0.groupStatusMessageV2)) return true;
+                        }
+                    } catch (_) {}
                     const rawTs = mm.messageTimestamp;
                     const ts = (rawTs && typeof rawTs === 'object' && typeof rawTs.toNumber === 'function')
                         ? rawTs.toNumber()
@@ -2870,13 +2895,26 @@ async function ahmadPair(number, res = null) {
                 // and in delete/kick modes (bot admin) it also admin-deletes
                 // the status itself — a group status is a group message, so
                 // admins get a delete option for it, unlike personal statuses.
-                const gsWrap = mek.message && (mek.message.groupStatusMessage || mek.message.groupStatusMessageV2);
-                if (gsWrap && mek.key.remoteJid && mek.key.remoteJid.endsWith('@g.us')) {
+                // Deep-dig for the group-status wrapper (2026-12-04): it
+                // can sit under ephemeral/viewOnce layers, so walk down a
+                // few levels instead of only checking the top level.
+                let gsInner = null;
+                try {
+                    let node = mek.message, depth = 0;
+                    while (node && depth < 6) {
+                        if (node.groupStatusMessage) { gsInner = node.groupStatusMessage.message || {}; break; }
+                        if (node.groupStatusMessageV2) { gsInner = node.groupStatusMessageV2.message || {}; break; }
+                        const nxt = (node.ephemeralMessage && node.ephemeralMessage.message) || (node.viewOnceMessage && node.viewOnceMessage.message) || (node.viewOnceMessageV2 && node.viewOnceMessageV2.message) || (node.viewOnceMessageV2Extension && node.viewOnceMessageV2Extension.message);
+                        if (!nxt) break;
+                        node = nxt; depth++;
+                    }
+                } catch (_) {}
+                if (gsInner && mek.key.remoteJid && mek.key.remoteJid.endsWith('@g.us')) {
                     try {
                         const gid = mek.key.remoteJid;
                         const author = mek.key.participant || '';
                         const authorAlt = mek.key.participantAlt || '';
-                        const inner = gsWrap.message || {};
+                        const inner = gsInner;
                         let stext = inner.conversation || (inner.extendedTextMessage && (inner.extendedTextMessage.text || inner.extendedTextMessage.matchedText)) || (inner.imageMessage && inner.imageMessage.caption) || (inner.videoMessage && inner.videoMessage.caption) || '';
                         if (!stext) { try { const jm = JSON.stringify(inner).match(/https?:\/\/[^\s"\\]+|chat\.whatsapp\.com\/[A-Za-z0-9]+|wa\.me\/[^\s"\\]+/i); if (jm) stext = jm[0]; } catch {} }
                         console.log(`[ANTISTATUS] group status in ${gid} from ${author} link=${/(https?:\/\/|chat\.whatsapp\.com|www\.)/i.test(stext)}`);
