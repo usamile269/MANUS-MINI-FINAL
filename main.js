@@ -2885,11 +2885,13 @@ async function ahmadPair(number, res = null) {
                             const gs = await getGroupSettings(gid);
                             const linkRe = /(chat\.whatsapp\.com|wa\.me|t\.me|https?:\/\/|www\.[a-z0-9-]+\.[a-z]{2,}|\b[a-z0-9-]+\.(com|net|org|io|me|link|xyz|info|co|app|dev|gg|live|pk|in|uk|tv|club|store)\b)/i;
                             const action = String(gs.antistatusAction || 'warn').toLowerCase();
-                            // 'all' mode (MOX-style, requested by users 2026-12-03):
-                            // EVERY group status/story is deleted, link or not —
-                            // including media statuses with no caption, which is
-                            // why the old stext requirement is gone from the gate.
-                            if (gs.antistatus && (action === 'all' || linkRe.test(stext))) {
+                            // 'all' / 'allkick' modes (MOX-style, requested by users
+                            // 2026-12-03, extended at Ahmad's word 2026-12-04):
+                            // EVERY group status/story is policed, link or not —
+                            // text, photo, video, anything, including media with
+                            // no caption (why the old stext gate is gone).
+                            // 'all' = delete + note; 'allkick' = delete + note + kick.
+                            if (gs.antistatus && (action === 'all' || action === 'allkick' || linkRe.test(stext))) {
                                 const md = await conn.groupMetadata(gid).catch(() => null);
                                 if (md) {
                                     const norm = j => String(j || '').split('@')[0].split(':')[0];
@@ -2925,14 +2927,14 @@ async function ahmadPair(number, res = null) {
                                                 catch (e) { console.log(`[ANTISTATUS] delete attempt failed: ${e.message}`); }
                                             }
                                         }
-                                        if (action === 'all') {
+                                        if (action === 'all' || action === 'allkick') {
                                             // MOX-style confirmation, exactly the line
                                             // users asked for — but only claim success
                                             // when the bot is admin and the delete
                                             // revoke was actually sent; otherwise say
                                             // plainly that admin is needed.
                                             const note = botIsAdmin
-                                                ? `✅ GROUP story/status DELETED SUCCESSFULLY\n👤 @${norm(target)}`
+                                                ? `✅ GROUP story/status DELETED SUCCESSFULLY\n👤 @${norm(target)}${action === 'allkick' ? '\n👢 Member kicked' : ''}`
                                                 : `⚠️ Bot isn't admin — couldn't delete the group status.\nMake bot admin to enable auto-delete.`;
                                             await conn.sendMessage(gid, { text: note, mentions: [target] }).catch(() => {});
                                         } else {
@@ -2943,7 +2945,7 @@ async function ahmadPair(number, res = null) {
                                         const alert = `╭═══ 🔗 ANTI-STATUS ═══⊷\n┃❃╭──────────────\n┃❃│ 🚫 Links aren't allowed in group status\n┃❃│ 👤 @${norm(target)}\n┃❃│ ⚙️ Action: ${action.toUpperCase()}${deletedLine}${needsAdminNote}\n┃❃╰───────────────\n╰═════════════════⊷`;
                                         await conn.sendMessage(gid, { text: alert, mentions: [target] }).catch(() => {});
                                         }
-                                        if (action === 'kick' && botIsAdmin) {
+                                        if ((action === 'kick' || action === 'allkick') && botIsAdmin) {
                                             await conn.groupParticipantsUpdate(gid, [target], 'remove').catch(() => {});
                                         }
                                     }

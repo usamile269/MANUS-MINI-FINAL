@@ -551,10 +551,10 @@ cmd({
 // antilink uses, alongside the member action.
 cmd({
     pattern: "antistatus",
-    desc: "🔗 Punish links in GROUP STATUS (warn/delete/kick) — or 'all': delete EVERY group story/status",
+    desc: "🔗 Punish links in GROUP STATUS (warn/delete/kick) — 'all': delete EVERY story, 'allkick': delete + kick",
     category: "settings",
     react: "🔗",
-    use: ".antistatus on/off/warn/delete/kick/all",
+    use: ".antistatus on/off/warn/delete/kick/all/allkick",
     filename: __filename
 }, async (conn, mek, m, { from, isGroup, isAdmins, isOwner, args, reply }) => {
     if (!isGroup) return fail(reply, "Run this INSIDE the group you want to configure.");
@@ -567,9 +567,9 @@ cmd({
     } else if (val === "off") {
         await setGroupSettings(scope, { antistatus: false });
         reply(box('ANTISTATUS', [`🔗 Status: ❌ OFF`]));
-    } else if (["warn", "delete", "kick", "all"].includes(val)) {
+    } else if (["warn", "delete", "kick", "all", "allkick"].includes(val)) {
         await setGroupSettings(scope, { antistatusAction: val, antistatus: true });
-        const actionDesc = { warn: 'Only a warning is posted in the group.', delete: 'The status is deleted + a warning is posted (bot must be admin).', kick: 'The status is deleted + the member is removed from the group (bot must be admin).', all: 'EVERY group story/status is auto-deleted — link or not (bot must be admin) — and a ✅ GROUP story/status DELETED SUCCESSFULLY note is posted. No warning, no kick.' };
+        const actionDesc = { warn: 'Only a warning is posted in the group.', delete: 'The status is deleted + a warning is posted (bot must be admin).', kick: 'The status is deleted + the member is removed from the group (bot must be admin).', all: 'EVERY group story/status is auto-deleted — text, photo, video, link, anything (bot must be admin) — and a ✅ GROUP story/status DELETED SUCCESSFULLY note is posted. No kick.', allkick: 'EVERY group story/status is auto-deleted — text, photo, video, link, anything (bot must be admin) — the ✅ DELETED SUCCESSFULLY note is posted AND the member is kicked.' };
         reply(box('ANTISTATUS ACTION', [`⚙️ Action: ${val.toUpperCase()}`, `💡 ${actionDesc[val]}`]));
     } else {
         const s = await getGroupSettings(scope);
@@ -578,7 +578,7 @@ cmd({
             `⚙️ Action: ${(s.antistatusAction || 'warn').toUpperCase()}`,
             `──────────────`,
             `💡 .antistatus on/off`,
-            `💡 .antistatus warn/delete/kick/all`
+            `💡 .antistatus warn/delete/kick/all/allkick`
         ]));
     }
 });
