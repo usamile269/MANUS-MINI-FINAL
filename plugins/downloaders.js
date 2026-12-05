@@ -812,6 +812,80 @@ async function getPrexzyVideoFile(videoUrl) {
 }
 
 
+// Asitha API fallback (verified live 2026-12-05): asitha.top /ytapi
+// (0 coins; key read from the ASITHA_API_KEY env var — set on the host
+// only, never committed to this repo) returns direct SaveTube-CDN media
+// links (cdn*.savetube.vip), which this server downloads DIRECTLY — no
+// googlevideo, no WARP proxy, no ffmpeg mux.
+//   .play  -> fo=2: real MP3 (128k).
+//   .video -> fo=1: muxed MP4 (audio included), capped at 360p.
+// The link step is hit-or-miss on some videos (API replies "No download
+// link found"), so Asitha sits before the heavier Prexzy+WARP route and
+// any failure simply falls through to it.
+const ASITHA_BASE = 'https://back.asitha.top/api';
+
+function downloadDirect(mediaUrl, outPath, maxSeconds = 300) {
+    return new Promise((resolve, reject) => {
+        _execFile('curl', ['-sL', '--fail', '--max-time', String(maxSeconds), '-o', outPath, mediaUrl],
+            { timeout: (maxSeconds + 30) * 1000, maxBuffer: 1024 * 1024 },
+            (err) => {
+                if (err) return reject(new Error('direct download failed: ' + err.message));
+                try {
+                    const size = fs.existsSync(outPath) ? fs.statSync(outPath).size : 0;
+                    if (size < 15000) return reject(new Error('direct download empty or too small'));
+                    resolve(size);
+                } catch (e) { reject(e); }
+            });
+    });
+}
+
+async function asithaMediaUrl(videoUrl, fo) {
+    const key = process.env.ASITHA_API_KEY || '';
+    if (!key) throw new Error('Asitha: ASITHA_API_KEY not set');
+    let lastError;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+            const { data } = await axios.get(`${ASITHA_BASE}/ytapi`, {
+                ...AXIOS_DEFAULTS, timeout: 90000,
+                headers: { Authorization: `Bearer ${key}` },
+                params: { url: videoUrl, fo, qu: 360 }
+            });
+            const mediaUrl = data?.downloadData?.url;
+            if (mediaUrl && /^https?:\/\//i.test(mediaUrl)) return mediaUrl;
+            throw new Error(`Asitha: ${data?.message || 'no download link'}`);
+        } catch (e) {
+            lastError = e;
+            if (attempt < 2) await new Promise(r => setTimeout(r, 1000));
+        }
+    }
+    throw new Error(`Asitha failed: ${lastError?.message || 'no response'}`);
+}
+
+async function getAsithaAudio(videoUrl) {
+    const mediaUrl = await asithaMediaUrl(videoUrl, 2);
+    const tmpPath = path.join(require('os').tmpdir(), `ytasitha_${Date.now()}_${Math.random().toString(36).slice(2)}.mp3`);
+    try {
+        await downloadDirect(mediaUrl, tmpPath);
+        const buffer = fs.readFileSync(tmpPath);
+        if (!isLikelyAudio(buffer)) throw new Error('Asitha audio: invalid media');
+        return { buffer, url: mediaUrl, title: null };
+    } finally {
+        try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+    }
+}
+
+async function getAsithaVideoFile(videoUrl) {
+    const mediaUrl = await asithaMediaUrl(videoUrl, 1);
+    const outPath = path.join(require('os').tmpdir(), `ytasitha_v_${Date.now()}_${Math.random().toString(36).slice(2)}.mp4`);
+    try {
+        await downloadDirect(mediaUrl, outPath, 600);
+        return { filePath: outPath, url: mediaUrl, title: null };
+    } catch (e) {
+        try { if (fs.existsSync(outPath)) fs.unlinkSync(outPath); } catch {}
+        throw e;
+    }
+}
+
 async function dlAudio(videoUrl, outPath) {
     const wrap = await ensureYtDlp();
     // Railway/YouTube sometimes hides separate audio-only formats behind the
@@ -1344,6 +1418,28 @@ async (conn, mek, m, { reply, args, from }) => {
             return;
         } catch (e) { console.log('[YTMP3] Adeel primary failed, using yt-dlp fallback:', e.message); }
 
+        // Asitha API (verified live 2026-12-05): direct SaveTube-CDN MP3,
+        // downloaded straight from this server — no proxy involved. Needs
+        // ASITHA_API_KEY in the host env; without it this step skips itself.
+        try {
+            await heavyQueue.run(async () => {
+                const media = await getAsithaAudio(video.url);
+                const audioFormat = detectAudioFormat(media.buffer);
+                await sendWithRetry(conn, from, {
+                    audio: media.buffer,
+                    mimetype: audioFormat.mimetype,
+                    fileName: `${video.title?.slice(0, 35) || 'audio'}.${audioFormat.ext}`,
+                    ptt: false
+                }, { quoted: fakevCard });
+                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
+                try { mediaCache.put(_audioCacheKey, media.buffer); } catch {}
+                console.log(`[YTMP3] Asitha completed in ${Date.now() - started}ms`);
+            }, async position => {
+                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
+            });
+            return;
+        } catch (e) { console.log('[YTMP3] Asitha fallback failed, trying Prexzy:', e.message); }
+
         // Prexzy + WARP proxy (verified live 2026-12-03): works even when
         // YouTube bot-checks this server's IP — Prexzy supplies the link,
         // the bytes arrive through the local usque WARP proxy.
@@ -1468,6 +1564,34 @@ async (conn, mek, m, { reply, args, from }) => {
             });
             return;
         } catch (e) { console.log('[YTMP4] Adeel primary failed, using yt-dlp fallback:', e.message); }
+
+        // Asitha API (verified live 2026-12-05): direct SaveTube-CDN MP4
+        // (muxed, audio included), downloaded straight from this server —
+        // no proxy, no ffmpeg mux. Needs ASITHA_API_KEY in the host env;
+        // without it this step skips itself.
+        try {
+            await heavyQueue.run(async () => {
+                const videoCaption = dlBox('YOUTUBE MP4', [`🎬 ${video.title?.slice(0, 60)}`, '✅ Downloaded'], '🎬');
+                const media = await getAsithaVideoFile(video.url);
+                try {
+                    await sendWithRetry(conn, from, {
+                        video: fs.createReadStream(media.filePath),
+                        mimetype: 'video/mp4',
+                        fileName: `${video.title?.slice(0, 45) || 'video'}.mp4`,
+                        caption: videoCaption,
+                        contextInfo: chanCtx()
+                    }, { quoted: fakevCard });
+                } finally {
+                    try { mediaCache.putFile(_videoCacheKey, media.filePath); } catch {}
+                    try { if (fs.existsSync(media.filePath)) fs.unlinkSync(media.filePath); } catch {}
+                }
+                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
+                console.log(`[YTMP4] Asitha completed in ${Date.now() - started}ms`);
+            }, async position => {
+                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
+            });
+            return;
+        } catch (e) { console.log('[YTMP4] Asitha fallback failed, trying Prexzy:', e.message); }
 
         // Prexzy + WARP proxy (verified live 2026-12-03): 360p video-only
         // stream + M4A audio fetched through the local usque WARP proxy
