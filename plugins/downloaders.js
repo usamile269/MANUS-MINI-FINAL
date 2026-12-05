@@ -1397,26 +1397,6 @@ async (conn, mek, m, { reply, args, from }) => {
             contextInfo: chanCtx()
         }, { quoted: fakevCard }).catch(e => console.log('[YTMP3] preview failed:', e.message));
 
-        // Verified fast primary. Send downloaded bytes, never the expiring
-        // provider URL. The existing yt-dlp path remains the fallback.
-        try {
-            await heavyQueue.run(async () => {
-                const media = await getAdeelMedia(video.url, 'audio');
-                const audioFormat = detectAudioFormat(media.buffer);
-                await sendWithRetry(conn, from, {
-                    audio: media.buffer,
-                    mimetype: audioFormat.mimetype,
-                    fileName: `${video.title?.slice(0, 35) || 'audio'}.${audioFormat.ext}`,
-                    ptt: false
-                }, { quoted: fakevCard });
-                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
-                try { mediaCache.put(_audioCacheKey, media.buffer); } catch {}
-                console.log(`[YTMP3] Adeel buffered primary completed in ${Date.now() - started}ms`);
-            }, async position => {
-                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
-            });
-            return;
-        } catch (e) { console.log('[YTMP3] Adeel primary failed, using yt-dlp fallback:', e.message); }
 
         // Asitha API (verified live 2026-12-05): direct SaveTube-CDN MP3,
         // downloaded straight from this server — no proxy involved. Needs
@@ -1438,66 +1418,10 @@ async (conn, mek, m, { reply, args, from }) => {
                 await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
             });
             return;
-        } catch (e) { console.log('[YTMP3] Asitha fallback failed, trying Prexzy:', e.message); }
+        } catch (e) { console.log('[YTMP3] Asitha failed:', e.message); throw e; }
 
-        // Prexzy + WARP proxy (verified live 2026-12-03): works even when
-        // YouTube bot-checks this server's IP — Prexzy supplies the link,
-        // the bytes arrive through the local usque WARP proxy.
-        try {
-            await heavyQueue.run(async () => {
-                const media = await getPrexzyAudio(video.url);
-                const audioFormat = detectAudioFormat(media.buffer);
-                await sendWithRetry(conn, from, {
-                    audio: media.buffer,
-                    mimetype: audioFormat.mimetype,
-                    fileName: `${video.title?.slice(0, 35) || 'audio'}.${audioFormat.ext}`,
-                    ptt: false
-                }, { quoted: fakevCard });
-                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
-                try { mediaCache.put(_audioCacheKey, media.buffer); } catch {}
-                console.log(`[YTMP3] Prexzy+WARP completed in ${Date.now() - started}ms`);
-            }, async position => {
-                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
-            });
-            return;
-        } catch (e) { console.log('[YTMP3] Prexzy fallback failed, trying Elite:', e.message); }
 
-        // Eliteprotech fallback (verified 2026-11-04): third-party API with
-        // its own backend IP, so it works even when Railway's IP is blocked.
-        try {
-            await heavyQueue.run(async () => {
-                const media = await getEliteMedia(video.url, 'audio');
-                const audioFormat = detectAudioFormat(media.buffer);
-                await sendWithRetry(conn, from, {
-                    audio: media.buffer,
-                    mimetype: audioFormat.mimetype,
-                    fileName: `${video.title?.slice(0, 35) || 'audio'}.${audioFormat.ext}`,
-                    ptt: false
-                }, { quoted: fakevCard });
-                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
-                try { mediaCache.put(_audioCacheKey, media.buffer); } catch {}
-                console.log(`[YTMP3] Elite fallback completed in ${Date.now() - started}ms`);
-            }, async position => {
-                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
-            });
-            return;
-        } catch (e) { console.log('[YTMP3] Elite fallback failed, using yt-dlp fallback:', e.message); }
 
-        // Fallback: preserve the existing validated buffered path.
-        if (!YTDlpWrapLib) throw new Error('yt-dlp is unavailable on this server.');
-        outPath = path.join(require('os').tmpdir(), `ytaudio_${Date.now()}_${Math.random().toString(36).slice(2)}.m4a`);
-        await heavyQueue.run(async () => {
-            await dlAudio(video.url, outPath);
-            const audio = fs.readFileSync(outPath);
-            try { mediaCache.put(_audioCacheKey, audio); } catch {}
-            const audioFormat = detectAudioFormat(audio);
-            await sendWithRetry(conn, from, { audio, mimetype: audioFormat.mimetype, fileName: `${video.title?.slice(0, 35) || 'audio'}.${audioFormat.ext}`, ptt: false }, { quoted: fakevCard });
-            try { fs.unlinkSync(outPath); } catch {}
-            await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
-            console.log(`[YTMP3] buffered fallback completed in ${Date.now() - started}ms`);
-        }, async position => {
-            await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
-        });
     } catch (e) {
         try { if (outPath && fs.existsSync(outPath)) fs.unlinkSync(outPath); } catch {}
         await conn.sendMessage(from, { react: { text: '❌', key: mek.key } }).catch(() => {});
@@ -1526,44 +1450,6 @@ async (conn, mek, m, { reply, args, from }) => {
             console.log('[YTMP4] almari (cache) hit - sent instantly');
             return;
         }
-        // Fast primary: download the file ourselves and upload it. Letting
-        // WhatsApp fetch large MP4s from the provider URL was the slow path;
-        // the direct-URL send stays as the inner fallback.
-        try {
-            await heavyQueue.run(async () => {
-                const videoCaption = dlBox('YOUTUBE MP4', [`🎬 ${video.title?.slice(0, 60)}`, '✅ Downloaded'], '🎬');
-                try {
-                    const media = await getAdeelVideoFile(video.url);
-                    try {
-                        await sendWithRetry(conn, from, {
-                            video: fs.createReadStream(media.filePath),
-                            mimetype: 'video/mp4',
-                            fileName: `${video.title?.slice(0, 45) || 'video'}.mp4`,
-                            caption: videoCaption,
-                            contextInfo: chanCtx()
-                        }, { quoted: fakevCard });
-                    } finally {
-                        try { mediaCache.putFile(_videoCacheKey, media.filePath); } catch {}
-                        try { if (fs.existsSync(media.filePath)) fs.unlinkSync(media.filePath); } catch {}
-                    }
-                } catch (streamError) {
-                    console.log('[YTMP4] streamed upload failed, using direct URL:', streamError.message);
-                    const mediaUrl = await getAdeelVideoLink(video.url);
-                    mediaCache.fillFromUrl(_videoCacheKey, mediaUrl);
-                    await sendWithRetry(conn, from, {
-                        video: { url: mediaUrl },
-                        mimetype: 'video/mp4',
-                        caption: videoCaption,
-                        contextInfo: chanCtx()
-                    }, { quoted: fakevCard });
-                }
-                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
-                console.log(`[YTMP4] Adeel fast primary completed in ${Date.now() - started}ms`);
-            }, async position => {
-                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
-            });
-            return;
-        } catch (e) { console.log('[YTMP4] Adeel primary failed, using yt-dlp fallback:', e.message); }
 
         // Asitha API (verified live 2026-12-05): direct SaveTube-CDN MP4
         // (muxed, audio included), downloaded straight from this server —
@@ -1591,101 +1477,11 @@ async (conn, mek, m, { reply, args, from }) => {
                 await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
             });
             return;
-        } catch (e) { console.log('[YTMP4] Asitha fallback failed, trying Prexzy:', e.message); }
+        } catch (e) { console.log('[YTMP4] Asitha failed:', e.message); throw e; }
 
-        // Prexzy + WARP proxy (verified live 2026-12-03): 360p video-only
-        // stream + M4A audio fetched through the local usque WARP proxy
-        // and muxed — works when YouTube bot-checks this server's IP.
-        try {
-            await heavyQueue.run(async () => {
-                const videoCaption = dlBox('YOUTUBE MP4', [`🎬 ${video.title?.slice(0, 60)}`, '✅ Downloaded'], '🎬');
-                const media = await getPrexzyVideoFile(video.url);
-                try {
-                    await sendWithRetry(conn, from, {
-                        video: fs.createReadStream(media.filePath),
-                        mimetype: 'video/mp4',
-                        fileName: `${video.title?.slice(0, 45) || 'video'}.mp4`,
-                        caption: videoCaption,
-                        contextInfo: chanCtx()
-                    }, { quoted: fakevCard });
-                } finally {
-                    try { mediaCache.putFile(_videoCacheKey, media.filePath); } catch {}
-                    try { if (fs.existsSync(media.filePath)) fs.unlinkSync(media.filePath); } catch {}
-                }
-                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
-                console.log(`[YTMP4] Prexzy+WARP completed in ${Date.now() - started}ms`);
-            }, async position => {
-                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
-            });
-            return;
-        } catch (e) { console.log('[YTMP4] Prexzy fallback failed, trying Elite:', e.message); }
 
-        // Eliteprotech fallback (verified 2026-11-04): mirrors the Adeel
-        // primary (direct URL first, streamed file second).
-        try {
-            await heavyQueue.run(async () => {
-                const videoCaption = dlBox('YOUTUBE MP4', [`🎬 ${video.title?.slice(0, 60)}`, '✅ Downloaded'], '🎬');
-                try {
-                    const mediaUrl = await getEliteVideoLink(video.url);
-                    mediaCache.fillFromUrl(_videoCacheKey, mediaUrl);
-                    await sendWithRetry(conn, from, {
-                        video: { url: mediaUrl },
-                        mimetype: 'video/mp4',
-                        caption: videoCaption,
-                        contextInfo: chanCtx()
-                    }, { quoted: fakevCard });
-                } catch (directError) {
-                    console.log('[YTMP4] Elite direct URL failed, using streamed upload:', directError.message);
-                    const media = await getEliteVideoFile(video.url);
-                    try {
-                        await sendWithRetry(conn, from, {
-                            video: fs.createReadStream(media.filePath),
-                            mimetype: 'video/mp4',
-                            fileName: `${video.title?.slice(0, 45) || 'video'}.mp4`,
-                            caption: videoCaption,
-                            contextInfo: chanCtx()
-                        }, { quoted: fakevCard });
-                    } finally {
-                        try { mediaCache.putFile(_videoCacheKey, media.filePath); } catch {}
-                        try { if (fs.existsSync(media.filePath)) fs.unlinkSync(media.filePath); } catch {}
-                    }
-                }
-                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
-                console.log(`[YTMP4] Elite fallback completed in ${Date.now() - started}ms`);
-            }, async position => {
-                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
-            });
-            return;
-        } catch (e) { console.log('[YTMP4] Elite fallback failed:', e.message); }
 
-        // Restored from the previously fast, working implementation: resolve
-        // and fetch the provider media once inside the bounded queue, then send
-        // the bytes directly. This avoids WhatsApp performing a slow/unstable
-        // server-side fetch of the provider URL (the 32s direct-link path).
-        try {
-            await heavyQueue.run(async () => {
-                const buffer = await raceVideoMedia(video.url);
-                await sendWithRetry(conn, from, { video: buffer, mimetype: 'video/mp4', caption: dlBox('YOUTUBE MP4', [`🎬 ${video.title?.slice(0, 60)}`, '✅ Downloaded'], '🎬'), contextInfo: chanCtx() }, { quoted: fakevCard });
-                try { mediaCache.put(_videoCacheKey, buffer); } catch {}
-                await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
-            }, async position => {
-                await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
-            });
-            console.log(`[YTMP4] shared provider completed in ${Date.now() - started}ms`);
-            return;
-        } catch (e) { console.log('[YTMP4] shared provider failed:', e.message); }
 
-        outPath = path.join(require('os').tmpdir(), `ytvideo_${Date.now()}_${Math.random().toString(36).slice(2)}.mp4`);
-        await heavyQueue.run(async () => {
-            await dlVideo(video.url, outPath);
-            if (!fs.existsSync(outPath)) throw new Error('No video file produced');
-            await sendWithRetry(conn, from, { video: fs.readFileSync(outPath), mimetype: 'video/mp4', caption: dlBox('YOUTUBE MP4', [`🎬 ${video.title?.slice(0, 60)}`, '✅ Downloaded'], '🎬'), contextInfo: chanCtx() }, { quoted: fakevCard });
-            try { mediaCache.putFile(_videoCacheKey, outPath); } catch {}
-            try { fs.unlinkSync(outPath); } catch {}
-            await conn.sendMessage(from, { react: { text: '✅', key: mek.key } });
-        }, async position => {
-            await replyWithRetry(conn, from, mek, `⏳ Download queue position: #${position}`);
-        });
     } catch (e) {
         try { if (outPath && fs.existsSync(outPath)) fs.unlinkSync(outPath); } catch {}
         await conn.sendMessage(from, { react: { text: '❌', key: mek.key } }).catch(() => {});
