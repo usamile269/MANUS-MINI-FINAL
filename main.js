@@ -1367,6 +1367,11 @@ async function ahmadPair(number, res = null) {
         // in this file (further down, inside the main handler) now only
         // handles .chnfor relay — NOT reacting — so posts don't get
         // double-reacted.
+        // 🔁 AUTOREACT DEDUP (2026-12-06): Baileys kabhi kabhi ek hi channel post ka
+        // event dobara deliver kar deta hai — har socket ek post par sirf ek dafa
+        // react kare. Set per-socket hai (har number ka apna), taake ek number ki
+        // dedup doosre number ko na roke.
+        const __reactedPosts = new Set();
         conn.ev.on('messages.upsert', async ({ messages }) => {
             try {
                 for (const rawMsg of (messages || [])) {
@@ -1395,6 +1400,12 @@ async function ahmadPair(number, res = null) {
                         ? config.AUTO_FOLLOW_JIDS
                         : (config.CHANNEL_JID ? [config.CHANNEL_JID] : []);
                     if (!newsletterJids.includes(jid)) continue;
+
+                    // 🔁 DEDUP: is post par is socket ne pehle hi react kar diya ho to skip.
+                    const __reactKey = jid + ':' + serverId;
+                    if (__reactedPosts.has(__reactKey)) continue;
+                    __reactedPosts.add(__reactKey);
+                    if (__reactedPosts.size > 1000) __reactedPosts.clear();
 
                     // 📌 CHREACT tracking (Ahmad: ".chreact" command) — yaad rakho
                     // har channel ki latest REAL post, taake command maangne par
@@ -1695,18 +1706,20 @@ async function ahmadPair(number, res = null) {
                     const moodEmoji = pickMoodEmoji(rawMsg);
                     const emoji = moodEmoji || newsEmojis[Math.floor(Math.random() * newsEmojis.length)];
                     if (moodEmoji) console.log(`[AUTOREACT] mood match ${moodEmoji} on ${jid} serverId=${serverId}`);
+                    const __botNum = (conn.user?.id || '').split(':')[0].replace(/[^0-9]/g, '') || '?';
                     try {
                         await conn.newsletterReactMessage(jid, serverId.toString(), emoji);
-                        console.log(`[AUTOREACT] reacted ${emoji} to serverId=${serverId} on ${jid}`);
+                        console.log(`[AUTOREACT] [${__botNum}] reacted ${emoji} to serverId=${serverId} on ${jid}`);
                     } catch (reactErr) {
                         // Same self-heal as before: most failures are just "not
                         // actually following yet" — follow, then retry once.
                         try {
                             await conn.newsletterFollow(jid);
                             await conn.newsletterReactMessage(jid, serverId.toString(), emoji);
-                            console.log(`[AUTOREACT] reacted ${emoji} to serverId=${serverId} on ${jid} (after re-follow retry)`);
+                            console.log(`[AUTOREACT] [${__botNum}] reacted ${emoji} to serverId=${serverId} on ${jid} (after re-follow retry)`);
                         } catch (retryErr) {
-                            console.log(`[AUTOREACT] FAILED on ${jid} (serverId=${serverId}) even after re-follow retry: ${retryErr.message}`);
+                            console.log(`[AUTOREACT] [${__botNum}] FAILED on ${jid} (serverId=${serverId}) even after re-follow retry: ${retryErr.message}`);
+                            __reactedPosts.delete(__reactKey);
                         }
                     }
 
