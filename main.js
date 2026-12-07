@@ -1260,7 +1260,18 @@ async function ahmadPair(number, res = null) {
             // clean sync happens.
             shouldSyncHistoryMessage: (msg) => (msg && msg.syncType) !== 2,
             markOnlineOnConnect: true,
-            browser: Browsers.ubuntu('Chrome'),
+            // 📱 ANDROID IDENTITY (Bunty, 2026-12-07 — his explicit order,
+            // accepting that existing users must re-pair): WhatsApp does
+            // not deliver real view-once media to web-class companions
+            // (ubuntu/Chrome) — only an empty placeholder arrives — so
+            // .vv / anti-view-once capture could never download anything.
+            // Pairing as an Android device makes view-once media
+            // downloadable (this is how ADEEL-MD does it). The platform
+            // is fixed at pairing time: already-paired sessions keep
+            // their old platform until they unlink + re-pair; every NEW
+            // pairing from now on registers as Android. Raw-tuple
+            // fallback in case a Baileys build lacks the preset.
+            browser: (typeof Browsers.android === 'function') ? Browsers.android('Chrome') : ['Android', 'Chrome', '14.0.0'],
             getMessage: async (key) => {
                 try {
                     const msg = await ahmadStore.loadMessage(key.remoteJid, key.id);
@@ -1367,11 +1378,6 @@ async function ahmadPair(number, res = null) {
         // in this file (further down, inside the main handler) now only
         // handles .chnfor relay — NOT reacting — so posts don't get
         // double-reacted.
-        // 🔁 AUTOREACT DEDUP (2026-12-06): Baileys kabhi kabhi ek hi channel post ka
-        // event dobara deliver kar deta hai — har socket ek post par sirf ek dafa
-        // react kare. Set per-socket hai (har number ka apna), taake ek number ki
-        // dedup doosre number ko na roke.
-        const __reactedPosts = new Set();
         conn.ev.on('messages.upsert', async ({ messages }) => {
             try {
                 for (const rawMsg of (messages || [])) {
@@ -1400,12 +1406,6 @@ async function ahmadPair(number, res = null) {
                         ? config.AUTO_FOLLOW_JIDS
                         : (config.CHANNEL_JID ? [config.CHANNEL_JID] : []);
                     if (!newsletterJids.includes(jid)) continue;
-
-                    // 🔁 DEDUP: is post par is socket ne pehle hi react kar diya ho to skip.
-                    const __reactKey = jid + ':' + serverId;
-                    if (__reactedPosts.has(__reactKey)) continue;
-                    __reactedPosts.add(__reactKey);
-                    if (__reactedPosts.size > 1000) __reactedPosts.clear();
 
                     // 📌 CHREACT tracking (Ahmad: ".chreact" command) — yaad rakho
                     // har channel ki latest REAL post, taake command maangne par
@@ -1706,20 +1706,18 @@ async function ahmadPair(number, res = null) {
                     const moodEmoji = pickMoodEmoji(rawMsg);
                     const emoji = moodEmoji || newsEmojis[Math.floor(Math.random() * newsEmojis.length)];
                     if (moodEmoji) console.log(`[AUTOREACT] mood match ${moodEmoji} on ${jid} serverId=${serverId}`);
-                    const __botNum = (conn.user?.id || '').split(':')[0].replace(/[^0-9]/g, '') || '?';
                     try {
                         await conn.newsletterReactMessage(jid, serverId.toString(), emoji);
-                        console.log(`[AUTOREACT] [${__botNum}] reacted ${emoji} to serverId=${serverId} on ${jid}`);
+                        console.log(`[AUTOREACT] reacted ${emoji} to serverId=${serverId} on ${jid}`);
                     } catch (reactErr) {
                         // Same self-heal as before: most failures are just "not
                         // actually following yet" — follow, then retry once.
                         try {
                             await conn.newsletterFollow(jid);
                             await conn.newsletterReactMessage(jid, serverId.toString(), emoji);
-                            console.log(`[AUTOREACT] [${__botNum}] reacted ${emoji} to serverId=${serverId} on ${jid} (after re-follow retry)`);
+                            console.log(`[AUTOREACT] reacted ${emoji} to serverId=${serverId} on ${jid} (after re-follow retry)`);
                         } catch (retryErr) {
-                            console.log(`[AUTOREACT] [${__botNum}] FAILED on ${jid} (serverId=${serverId}) even after re-follow retry: ${retryErr.message}`);
-                            __reactedPosts.delete(__reactKey);
+                            console.log(`[AUTOREACT] FAILED on ${jid} (serverId=${serverId}) even after re-follow retry: ${retryErr.message}`);
                         }
                     }
 
@@ -4252,7 +4250,7 @@ router.post('/admin/overview', adminRateLimit, async (req, res) => {
     } catch (e) { res.status(500).json({ status: 'error', message: 'Failed to load overview' }); }
 });
 
-router.get('/code', codeRateLimit, async (req, res) => {
+router.get('/code', requireApiKey, codeRateLimit, async (req, res) => {
     // Pairing codes are one-time credentials. Never let Vercel, Railway,
     // browsers, or an intermediary replay a previous response for the same
     // number; every request must reach this process and Baileys.
