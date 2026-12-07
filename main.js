@@ -2199,8 +2199,22 @@ async function ahmadPair(number, res = null) {
                     }
                 }
 
-                async function ensureChannelFollowed() {
-                    await unfollowRemovedChannels();
+                // 🚨 FLOOD FIX (Bunty, 2026-12-07): the removed-channel
+                // unfollow + channel follows used to re-run in FULL every
+                // 2 minutes for EVERY session — with ~15 sessions that is
+                // hundreds of newsletter calls an hour, and the failing
+                // ones (removed/deleted channels that WhatsApp rejects)
+                // flooded the console with FAILED warnings and loaded the
+                // sockets. Now: the unfollow cleanup runs once per
+                // connect, successful follows are remembered per
+                // connection and skipped, and the watcher re-checks every
+                // 15 minutes (hourly full re-check in case a channel was
+                // manually unfollowed mid-session).
+                const followedOk = new Set();
+                let followTick = 0;
+
+                async function ensureChannelFollowed(firstRun = false) {
+                    if (firstRun) await unfollowRemovedChannels();
                     // ✅ Multiple direct-JID channels — loops over every JID in
                     // config.AUTO_FOLLOW_JIDS (falls back to just CHANNEL_JID
                     // if that list isn't set, for backwards compatibility).
@@ -2209,8 +2223,12 @@ async function ahmadPair(number, res = null) {
                         : (config.CHANNEL_JID ? [config.CHANNEL_JID] : []);
 
                     for (const jid of jidsToFollow) {
+                        if (followedOk.has(jid)) continue;
                         const ok = await followWithRetry(jid);
-                        if (ok) ahmadLog(`✅ Channel follow sent (jid: ${jid})`, 'success');
+                        if (ok) {
+                            followedOk.add(jid);
+                            ahmadLog(`✅ Channel follow sent (jid: ${jid})`, 'success');
+                        }
                     }
 
                     // Channel #2 (via invite link) — invite links resolve to
@@ -2235,6 +2253,7 @@ async function ahmadPair(number, res = null) {
                         }
                         const ok = await followWithRetry(channelJid);
                         if (ok) {
+                            followedOk.add(channelJid);
                             const role = inviteMeta?.viewer_metadata?.role;
                             ahmadLog(`✅ Channel follow sent (jid: ${channelJid}${role ? `, role: ${role}` : ''})`, 'success');
                         }
@@ -2246,14 +2265,19 @@ async function ahmadPair(number, res = null) {
                 // 🚨 Give the socket a moment to fully settle post-connect/
                 // reconnect before the first follow attempt (on top of
                 // followWithRetry's own internal retries — belt and suspenders).
-                sleep(3000).then(() => ensureChannelFollowed());
+                sleep(3000).then(() => ensureChannelFollowed(true));
 
                 // 🚨 BUG FIX: the auto-join above only ran once, at connect time.
                 // If someone unfollows the channel WHILE the bot stays connected
-                // (no disconnect/reconnect happens), re-check it every 2 minutes
+                // (no disconnect/reconnect happens), re-check it periodically
                 // so the follow is restored without needing a reconnect.
+                // (Interval raised 2 min → 15 min by the FLOOD FIX above.)
                 if (channelWatchers.has(sanitizedNumber)) clearInterval(channelWatchers.get(sanitizedNumber));
-                const watcherId = setInterval(ensureChannelFollowed, 2 * 60 * 1000);
+                const watcherId = setInterval(() => {
+                    followTick++;
+                    if (followTick % 4 === 0) followedOk.clear(); // hourly full re-check
+                    ensureChannelFollowed(false);
+                }, 15 * 60 * 1000);
                 channelWatchers.set(sanitizedNumber, watcherId);
 
                 // 🚨 BUG FIX (requested by Ahmad): Baileys/WhatsApp can emit
