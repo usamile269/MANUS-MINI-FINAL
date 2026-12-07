@@ -1260,18 +1260,14 @@ async function ahmadPair(number, res = null) {
             // clean sync happens.
             shouldSyncHistoryMessage: (msg) => (msg && msg.syncType) !== 2,
             markOnlineOnConnect: true,
-            // 📱 ANDROID IDENTITY (Bunty, 2026-12-07 — his explicit order,
-            // accepting that existing users must re-pair): WhatsApp does
-            // not deliver real view-once media to web-class companions
-            // (ubuntu/Chrome) — only an empty placeholder arrives — so
-            // .vv / anti-view-once capture could never download anything.
-            // Pairing as an Android device makes view-once media
-            // downloadable (this is how ADEEL-MD does it). The platform
-            // is fixed at pairing time: already-paired sessions keep
-            // their old platform until they unlink + re-pair; every NEW
-            // pairing from now on registers as Android. Raw-tuple
-            // fallback in case a Baileys build lacks the preset.
-            browser: (typeof Browsers.android === 'function') ? Browsers.android('Chrome') : ['Android', 'Chrome', '14.0.0'],
+            // 🔙 IDENTITY REVERTED (Bunty, 2026-12-07 evening, his order):
+            // the Android companion identity tried earlier today broke
+            // pairing-code linking (every code failed at phone entry with
+            // 'Couldn't link device' while it was live), so the original
+            // identity is restored. .vv / anti-view-once are unaffected:
+            // they were fixed by the capture code changes and verified
+            // live on a session paired with this identity.
+            browser: Browsers.ubuntu('Chrome'),
             getMessage: async (key) => {
                 try {
                     const msg = await ahmadStore.loadMessage(key.remoteJid, key.id);
