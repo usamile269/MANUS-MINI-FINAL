@@ -37,16 +37,16 @@ cmd({
 
         if (mode === 'on') {
             await setAntiViewOnceStatus(botNumber, from, true);
-            return reply(`✅ *Anti-ViewOnce ON* for this chat.\n👁️ Every view-once media will now auto-forward (without needing a .vv reply).${FOOTER}`);
+            return reply(`╭═══ 👁️ ANTI VIEW ONCE ═══⊷\n┃❃╭──────────────\n┃❃│ ⚙️ Status: ✅ ON (this chat)\n┃❃│ 💡 Every view-once arriving here will now auto-forward — no .vv reply needed.\n┃❃╰───────────────\n╰═════════════════⊷${FOOTER}`);
         }
         if (mode === 'off') {
             await setAntiViewOnceStatus(botNumber, from, false);
-            return reply(`✅ *Anti-ViewOnce OFF* for this chat.${FOOTER}`);
+            return reply(`╭═══ 👁️ ANTI VIEW ONCE ═══⊷\n┃❃╭──────────────\n┃❃│ ⚙️ Status: ❌ OFF (this chat)\n┃❃│ 💡 Auto-forward is off. Replying .vv to a view-once still works.\n┃❃╰───────────────\n╰═════════════════⊷${FOOTER}`);
         }
 
         const status = await getAntiViewOnceStatus(botNumber, from);
         const sendTo = await getAntiViewOnceSendTo(botNumber);
-        reply(`⚙️ *ANTI-VIEWONCE STATUS*\n📍 Status: ${status ? '✅ ON' : '❌ OFF'}\n📤 Send to (overall, this number): ${sendTo === 'private' ? 'Private Chat 📥' : 'Same Chat 📍'}\n\n💡 Use: .antiviewonce on/off\n💡 Use: .voviewpath same/private (sets it overall, for all chats on this number)${FOOTER}`);
+        reply(`╭═══ 👁️ ANTI VIEW ONCE ═══⊷\n┃❃╭──────────────\n┃❃│ ⚙️ This chat: ${status ? '✅ ON' : '❌ OFF'}\n┃❃│ 📤 Forward to (overall): ${sendTo === 'private' ? 'Your own chat 📥' : 'Same chat 📍'}\n┃❃│ 💡 .antiviewonce on/off — per chat\n┃❃│ 💡 .voviewpath private/same — overall, for this number\n┃❃╰───────────────\n╰═════════════════⊷${FOOTER}`);
     } catch (e) { reply(`❌ Error: ${e.message}${FOOTER}`); }
 });
 
@@ -70,7 +70,7 @@ cmd({
         // for their own DM.
         if (!isOwner && !isMe) return reply(`❌ Owner only.${FOOTER}`);
         await setAntiViewOnceSendTo(botNumber, mode);
-        reply(`✅ *View-once path set to:* ${mode === 'private' ? 'Your Private Chat 📥' : 'Same Chat 📍'} — *OVERALL for this bot number* (applies to every group, DM and chat immediately).${FOOTER}`);
+        reply(`╭═══ 👁️ VIEW-ONCE PATH ═══⊷\n┃❃╭──────────────\n┃❃│ 📤 Forward to: ${mode === 'private' ? 'Your own chat 📥' : 'Same chat 📍'}\n┃❃│ 💡 Overall for this bot number — applies to every group, DM and chat immediately.\n┃❃╰───────────────\n╰═════════════════⊷${FOOTER}`);
     } catch (e) { reply(`❌ Error: ${e.message}${FOOTER}`); }
 });
 
