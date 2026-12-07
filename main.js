@@ -351,6 +351,23 @@ function wasAlreadyRelayed(sourceJid, serverId) {
     return false;
 }
 
+// 🆕 .chfor PACING QUEUE (Bunty's locked spec, 2026-12-07: relayed posts
+// must not flood the target channel all at once): sends to the SAME
+// target channel are chained through a per-target promise queue with a
+// short gap, so a burst of posts in the source arrives in the target
+// one-by-one. Different targets still relay in parallel, and the chain
+// survives individual send failures.
+const relaySendQueues = new Map(); // targetJid -> Promise (chain tail)
+function queueRelaySend(targetJid, sendFn) {
+    const tail = relaySendQueues.get(targetJid) || Promise.resolve();
+    const next = tail.then(async () => {
+        await new Promise(r => setTimeout(r, 2500));
+        return sendFn();
+    });
+    relaySendQueues.set(targetJid, next.catch(() => {}));
+    return next;
+}
+
 // 🚨 CRASH-SURVIVAL FIX (Bunty: "bina command kiye jo commands use ki thi
 // wo dobara aa jati" — old bot replies randomly resending themselves,
 // spam risk): wasAlreadyProcessed (below) and the 60-second freshness
@@ -2860,7 +2877,7 @@ async function ahmadPair(number, res = null) {
                                     for (const targetJid of eligibleTargets) {
                                         let sent = false;
                                         try {
-                                            await conn.sendMessage(targetJid, payload);
+                                            await queueRelaySend(targetJid, () => conn.sendMessage(targetJid, payload));
                                             sent = true;
                                         } catch (e) {
                                             console.log(`[CHNFOR] relay to ${targetJid} failed:`, e.message);
