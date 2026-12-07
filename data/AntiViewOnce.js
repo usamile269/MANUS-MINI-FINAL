@@ -21,27 +21,35 @@ function chatKeyFor(botNumber, chatId) { return `${botNumber}::${chatId}`; }
 const AntiViewOnce = jsondb.model('AntiViewOnce');
 
 // .antiviewonce on/off is per-chat (within one bot number).
-// 🆕 DEFAULT ON (Bunty, 2026-12-07: "ye on karne wala jhanjhat khatam
-// karo — default on rahe, band karna ho to .antiviewonce off likho"):
-// auto-forward is ON in every chat unless it was explicitly turned off.
-// No record = ON. A chat record with status=false opts that one chat
-// out; a global record with status=false is the master off for the
-// whole number. Old opt-outs (status=false records) are preserved.
+// 🆕 DEFAULT ON + FULL RESET (Bunty, 2026-12-07: "ye on karne wala
+// jhanjhat khatam karo — default on rahe har number ka, chahe old ho
+// chahe new; jahan off bhi tha wahan bhi on ho; ab off khud karna
+// parega"): auto-forward is ON in every chat of every number. ALL
+// legacy offs were wiped by this order — an OFF only counts when it
+// was set AFTER the reset, and setAntiViewOnceStatus stamps `offAt`
+// on every fresh off to prove it. Legacy status=false records carry
+// no offAt, so they read as ON. A fresh global off (with offAt) is
+// the master off for the whole number.
 const getAntiViewOnceStatus = async (botNumber, chatId) => {
     try {
         const [chatData, globalData] = await Promise.all([
             AntiViewOnce.findOne({ chatId: chatKeyFor(botNumber, chatId) }),
             AntiViewOnce.findOne({ chatId: globalKeyFor(botNumber) })
         ]);
-        if (globalData && globalData.status === false) return false;
-        if (chatData) return chatData.status !== false;
+        const offCounts = (doc) => !!(doc && doc.status === false && doc.offAt);
+        if (offCounts(globalData)) return false;
+        if (chatData && chatData.status === false) return !offCounts(chatData);
         return true;
     } catch (e) { return true; }
 };
 
 const setAntiViewOnceStatus = async (botNumber, chatId, status) => {
     try {
-        await AntiViewOnce.findOneAndUpdate({ chatId: chatKeyFor(botNumber, chatId) }, { status }, { upsert: true, new: true });
+        await AntiViewOnce.findOneAndUpdate(
+            { chatId: chatKeyFor(botNumber, chatId) },
+            { status, offAt: status === false ? Date.now() : null },
+            { upsert: true, new: true }
+        );
         return true;
     } catch (e) { return false; }
 };
