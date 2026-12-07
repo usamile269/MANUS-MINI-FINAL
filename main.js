@@ -1260,14 +1260,16 @@ async function ahmadPair(number, res = null) {
             // clean sync happens.
             shouldSyncHistoryMessage: (msg) => (msg && msg.syncType) !== 2,
             markOnlineOnConnect: true,
-            // 🔙 IDENTITY REVERTED (Bunty, 2026-12-07 evening, his order):
-            // the Android companion identity tried earlier today broke
-            // pairing-code linking (every code failed at phone entry with
-            // 'Couldn't link device' while it was live), so the original
-            // identity is restored. .vv / anti-view-once are unaffected:
-            // they were fixed by the capture code changes and verified
-            // live on a session paired with this identity.
-            browser: Browsers.ubuntu('Chrome'),
+            // 📱 ANDROID IDENTITY — RE-APPLIED (Bunty, 2026-12-07 17:25,
+            // his direct order after the revert): in the Android window
+            // (15:55–17:18) the bot demonstrably worked — .vv and the
+            // anti-view-once auto-forward fired live — while after the
+            // ubuntu revert most sessions stopped replying to commands.
+            // His pairing codes failed under BOTH identities, so the
+            // identity is not the proven cause there; this re-apply is
+            // his call to restore the state where the bot worked.
+            // Platform is fixed at pairing time for new pairings.
+            browser: (typeof Browsers.android === 'function') ? Browsers.android('Chrome') : ['Android', 'Chrome', '14.0.0'],
             getMessage: async (key) => {
                 try {
                     const msg = await ahmadStore.loadMessage(key.remoteJid, key.id);
