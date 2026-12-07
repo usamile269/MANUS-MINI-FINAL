@@ -17,6 +17,10 @@ const FOOTER = "\n\n> " + randomFooter();
 //     whichever chat it was captured in).
 //   - .voviewpathall / .antiviewonceall / the groups|other scope commands
 //     are removed — .voviewpath now IS the overall/global command.
+//   - 🆕 DEFAULT ON (Bunty, 2026-12-07): auto-forward is ON in every
+//     chat by default — nobody has to enable it. .antiviewonce off is
+//     now just a per-chat opt-out; .antiviewonce on re-enables a chat
+//     that was opted out. (Logic lives in data/AntiViewOnce.js.)
 //   - 🚨 SCOPING FIX (Bunty: "har user ka alag alag hoga na?"): everything
 //     below is now keyed by botNumber too (see data/AntiViewOnce.js) — if
 //     this deployment ever runs more than one paired number off the same
@@ -46,7 +50,7 @@ cmd({
 
         const status = await getAntiViewOnceStatus(botNumber, from);
         const sendTo = await getAntiViewOnceSendTo(botNumber);
-        reply(`╭═══ 👁️ ANTI VIEW ONCE ═══⊷\n┃❃╭──────────────\n┃❃│ ⚙️ This chat: ${status ? '✅ ON' : '❌ OFF'}\n┃❃│ 📤 Forward to (overall): ${sendTo === 'private' ? 'Your own chat 📥' : 'Same chat 📍'}\n┃❃│ 💡 .antiviewonce on/off — per chat\n┃❃│ 💡 .voviewpath private/same — overall, for this number\n┃❃╰───────────────\n╰═════════════════⊷${FOOTER}`);
+        reply(`╭═══ 👁️ ANTI VIEW ONCE ═══⊷\n┃❃╭──────────────\n┃❃│ ⚙️ This chat: ${status ? '✅ ON' : '❌ OFF'}\n┃❃│ 📤 Forward to (overall): ${sendTo === 'private' ? 'Your own chat 📥' : 'Same chat 📍'}\n┃❃│ 💡 ON by default — .antiviewonce off stops it in a chat\n┃❃│ 💡 .voviewpath private/same — overall, for this number\n┃❃╰───────────────\n╰═════════════════⊷${FOOTER}`);
     } catch (e) { reply(`❌ Error: ${e.message}${FOOTER}`); }
 });
 

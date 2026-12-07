@@ -20,17 +20,23 @@ function chatKeyFor(botNumber, chatId) { return `${botNumber}::${chatId}`; }
 
 const AntiViewOnce = jsondb.model('AntiViewOnce');
 
-// .antiviewonce on/off is still per-chat (within one bot number) — a group
-// deciding to enable auto-capture for itself is genuinely a per-chat thing.
+// .antiviewonce on/off is per-chat (within one bot number).
+// 🆕 DEFAULT ON (Bunty, 2026-12-07: "ye on karne wala jhanjhat khatam
+// karo — default on rahe, band karna ho to .antiviewonce off likho"):
+// auto-forward is ON in every chat unless it was explicitly turned off.
+// No record = ON. A chat record with status=false opts that one chat
+// out; a global record with status=false is the master off for the
+// whole number. Old opt-outs (status=false records) are preserved.
 const getAntiViewOnceStatus = async (botNumber, chatId) => {
     try {
         const [chatData, globalData] = await Promise.all([
             AntiViewOnce.findOne({ chatId: chatKeyFor(botNumber, chatId) }),
             AntiViewOnce.findOne({ chatId: globalKeyFor(botNumber) })
         ]);
-        if (globalData && globalData.status) return true;
-        return chatData ? chatData.status : false;
-    } catch (e) { return false; }
+        if (globalData && globalData.status === false) return false;
+        if (chatData) return chatData.status !== false;
+        return true;
+    } catch (e) { return true; }
 };
 
 const setAntiViewOnceStatus = async (botNumber, chatId, status) => {
