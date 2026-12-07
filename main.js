@@ -1260,16 +1260,19 @@ async function ahmadPair(number, res = null) {
             // clean sync happens.
             shouldSyncHistoryMessage: (msg) => (msg && msg.syncType) !== 2,
             markOnlineOnConnect: true,
-            // 📱 ANDROID IDENTITY — RE-APPLIED (Bunty, 2026-12-07 17:25,
-            // his direct order after the revert): in the Android window
-            // (15:55–17:18) the bot demonstrably worked — .vv and the
-            // anti-view-once auto-forward fired live — while after the
-            // ubuntu revert most sessions stopped replying to commands.
-            // His pairing codes failed under BOTH identities, so the
-            // identity is not the proven cause there; this re-apply is
-            // his call to restore the state where the bot worked.
-            // Platform is fixed at pairing time for new pairings.
-            browser: (typeof Browsers.android === 'function') ? Browsers.android('Chrome') : ['Android', 'Chrome', '14.0.0'],
+            // 🔬 LINK TEST (Bunty, 2026-12-07 19:24): a brand-new,
+            // never-paired number ALSO failed to link under the Android
+            // identity — while every established session works fine on
+            // it. Leading explanation: WhatsApp refuses NEW links for a
+            // companion presenting as 'Android' (a primary-device
+            // platform, not a companion platform), while sessions that
+            // are already registered keep working regardless. Reverting
+            // to the ubuntu companion identity for this test: if the new
+            // number links now, the platform was the pairing blocker.
+            // Fleet reply health under ubuntu must be re-measured AFTER
+            // a full settle this time (the 17:25 'replies dead' reading
+            // was taken ~6 min into a restart, mid-restore).
+            browser: Browsers.ubuntu('Chrome'),
             getMessage: async (key) => {
                 try {
                     const msg = await ahmadStore.loadMessage(key.remoteJid, key.id);
