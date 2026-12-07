@@ -1260,19 +1260,26 @@ async function ahmadPair(number, res = null) {
             // clean sync happens.
             shouldSyncHistoryMessage: (msg) => (msg && msg.syncType) !== 2,
             markOnlineOnConnect: true,
-            // 🔬 LINK TEST (Bunty, 2026-12-07 19:24): a brand-new,
-            // never-paired number ALSO failed to link under the Android
-            // identity — while every established session works fine on
-            // it. Leading explanation: WhatsApp refuses NEW links for a
-            // companion presenting as 'Android' (a primary-device
-            // platform, not a companion platform), while sessions that
-            // are already registered keep working regardless. Reverting
-            // to the ubuntu companion identity for this test: if the new
-            // number links now, the platform was the pairing blocker.
-            // Fleet reply health under ubuntu must be re-measured AFTER
-            // a full settle this time (the 17:25 'replies dead' reading
-            // was taken ~6 min into a restart, mid-restore).
-            browser: Browsers.ubuntu('Chrome'),
+            // 🪪 SPLIT IDENTITY — FINAL (Bunty, 2026-12-07, both halves
+            // proven live the same day):
+            // • UNREGISTERED (a pairing socket): present as ubuntu.
+            //   WhatsApp refuses NEW links for a companion presenting
+            //   as 'Android' (a primary-device platform) — the owner's
+            //   number and a brand-new number failed all day under the
+            //   Android identity ('Couldn't link device'), and the
+            //   owner's number paired within minutes once the pairing
+            //   identity was ubuntu again (~19:40).
+            // • REGISTERED (an established session): present as
+            //   Android. View-once media delivery, command replies and
+            //   auto-react only work under the Android presentation;
+            //   under ubuntu they degrade (.vv 'media not found',
+            //   missing auto-reacts, silent sessions) — also proven
+            //   live on 2026-12-07.
+            // A session therefore pairs as ubuntu and, from its first
+            // reconnect after registration, runs as Android.
+            browser: state.creds.registered
+                ? ((typeof Browsers.android === 'function') ? Browsers.android('Chrome') : ['Android', 'Chrome', '14.0.0'])
+                : Browsers.ubuntu('Chrome'),
             getMessage: async (key) => {
                 try {
                     const msg = await ahmadStore.loadMessage(key.remoteJid, key.id);
