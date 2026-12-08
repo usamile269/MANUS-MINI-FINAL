@@ -38,6 +38,45 @@ const jobs = [
     anchor: 'const mediaType = getMediaType(message);',
     replacement: 'const mediaType = getMediaType(normalizeMessageContent(message) || message);',
   },
+  // 🆕 w:mex chunked-response fix (2026-12-08): WhatsApp now returns mex
+  // result payloads split into multiple content parts; the stock
+  // child.content.toString() joins array parts with COMMAS and corrupts
+  // the JSON ("Unexpected token ',' ... is not valid JSON"), which broke
+  // EVERY newsletter call (metadata/follow/unfollow) on every session.
+  // Two jobs on mex.js: insert the reassembler helper, then use it.
+  {
+    file: 'node_modules/@whiskeysockets/baileys/lib/Socket/mex.js',
+    already: 'mexContentToString',
+    anchor: 'export const executeWMexQuery',
+    insert: [
+      '// AHMAD MD PATCH (2026-12-08): reassemble chunked w:mex result payloads',
+      '// without separators — see scripts/apply-baileys-patch.js for why.',
+      'const mexContentToString = (content) => {',
+      '    if (content === null || content === undefined) {',
+      "        return '';",
+      '    }',
+      '    if (Buffer.isBuffer(content)) {',
+      "        return content.toString('utf-8');",
+      '    }',
+      "    if (typeof content === 'string') {",
+      '        return content;',
+      '    }',
+      '    if (Array.isArray(content)) {',
+      "        return content.map((part) => mexContentToString(part)).join('');",
+      '    }',
+      "    if (typeof content === 'object' && 'content' in content) {",
+      '        return mexContentToString(content.content);',
+      '    }',
+      '    return String(content);',
+      '};',
+    ].join('\n'),
+  },
+  {
+    file: 'node_modules/@whiskeysockets/baileys/lib/Socket/mex.js',
+    already: 'JSON.parse(mexContentToString(child.content)',
+    anchor: '        const data = JSON.parse(child.content.toString());',
+    replacement: "        const data = JSON.parse(mexContentToString(child.content).replace(/^\\uFEFF/, ''));",
+  },
 ];
 
 for (const job of jobs) {
