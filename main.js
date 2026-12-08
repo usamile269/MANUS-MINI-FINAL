@@ -168,6 +168,22 @@ function isUsableWaVersion(v) {
     return Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n));
 }
 async function resolveCurrentWaVersion() {
+    // WA_VERSION_PIN (2026-12-08): comma list like "2,3000,1056109635".
+    // WhatsApp serves w:mex results in binary "argo" format to clients
+    // presenting the newest WA versions, and Baileys rc14 cannot parse
+    // argo — every newsletter call (metadata/follow/unfollow) fails with
+    // a JSON parse error. Pinning an older version tests whether the
+    // server returns plain JSON again. Remove the env var to go back to
+    // live-fetch behaviour.
+    const pinRaw = String(process.env.WA_VERSION_PIN || '').trim();
+    if (pinRaw) {
+        const pin = pinRaw.split(',').map((s) => parseInt(s.trim(), 10));
+        if (isUsableWaVersion(pin)) {
+            console.log(`[WA-VERSION] using ENV PIN ${pin.join('.')} (WA_VERSION_PIN)`);
+            return pin;
+        }
+        console.log(`[WA-VERSION] WA_VERSION_PIN "${pinRaw}" is not a usable version — ignoring it`);
+    }
     const fetchers = [
         ['wa-web', fetchLatestWaWebVersion],
         ['baileys-repo', fetchLatestBaileysVersion],
