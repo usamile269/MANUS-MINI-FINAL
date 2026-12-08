@@ -29,33 +29,14 @@ const {
     setChannelRelaysEnabled,
     enableChannelRelayPair
 } = require('../lib/database');
+// 🛠️ FIX (2026-12-08): link resolution now goes through the shared
+// multi-session resolver — the single-session newsletterMetadata call
+// fails on sessions whose WMex path is broken ("not valid JSON"), even
+// for valid links. The resolver tries every connected session and only
+// reports failure when ALL of them fail.
+const { resolveChannel, looksLikeChannelInput } = require('../lib/channel-resolve');
 
 const FOOTER = '┃ POWERED BY AHMAD MD 🚩';
-
-// Resolve a channel link or JID to { jid, name }. Accepts a full invite
-// link (with or without a trailing /<messageId>), or a bare
-// 120363xxxx@newsletter JID. Returns null when it cannot be resolved.
-async function resolveChannel(conn, input) {
-    input = (input || '').trim();
-    if (!input) return null;
-    if (input.endsWith('@newsletter')) {
-        let name = null;
-        try {
-            const meta = await conn.newsletterMetadata('jid', input);
-            name = meta?.name || null;
-        } catch (_) {}
-        return { jid: input, name };
-    }
-    const match = input.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)/);
-    if (!match) return null;
-    try {
-        const meta = await conn.newsletterMetadata('invite', match[1]);
-        if (!meta?.id) return null;
-        return { jid: meta.id, name: meta.name || null };
-    } catch (_) {
-        return null;
-    }
-}
 
 function shortJid(jid) { return (jid || '').split('@')[0]; }
 function labelOf(ch, fallbackJid) { return (ch && ch.name) || shortJid(fallbackJid); }
@@ -130,10 +111,12 @@ cmd({
     }
 
     try {
+        if (!looksLikeChannelInput(srcRaw)) return reply(renderError("The SOURCE doesn't look like a channel link.\nSend a full link like: https://whatsapp.com/channel/XXXX"));
         const src = await resolveChannel(conn, srcRaw);
-        if (!src) return reply(renderError("Couldn't resolve the SOURCE channel link — check it and try again."));
+        if (!src) return reply(renderError("WhatsApp's channel lookup failed on every session right now — your SOURCE link looks fine. Please try again in a few minutes."));
+        if (!looksLikeChannelInput(dstRaw)) return reply(renderError("The POST channel doesn't look like a channel link.\nSend a full link like: https://whatsapp.com/channel/YYYY"));
         const dst = await resolveChannel(conn, dstRaw);
-        if (!dst) return reply(renderError("Couldn't resolve the POST channel link — check it and try again."));
+        if (!dst) return reply(renderError("WhatsApp's channel lookup failed on every session right now — your POST link looks fine. Please try again in a few minutes."));
 
         if (src.jid === dst.jid) {
             return reply(renderError('Source and post channel are the SAME channel — that would loop its own posts back into itself. Pick a different post channel.'));
